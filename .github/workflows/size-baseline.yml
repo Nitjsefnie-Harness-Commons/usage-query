@@ -33,6 +33,6 @@ jobs:
           mode: 'auto'
           base-ref: ${{ github.event.pull_request.base.sha }}
           stale: 'warn'
-          require-tight: 'false'
+          require-tight: 'true'
           push-key: ${{ secrets.MASTER_PUSH_DEPLOY_KEY }}
           tree-budgets: 'tests/'
