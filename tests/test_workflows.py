@@ -40,7 +40,7 @@ def test_aggregate_requires_the_secret_scan(tmp):
         _util.skip("the Ubuntu aggregate step needs POSIX bash and jq")
     aggregate = CI_GATE.split("\n  aggregate:\n", 1)[1]
     assert re.search(r"^    needs: .*\bsecrets\b", aggregate, re.M)
-    block = re.search(r"^        run: \|\n((?:          .*(?:\n|$)|\n)+)", aggregate, re.M)
+    block = re.search(r"Fold every leg's result\n(?:.*\n)*?        run: \|\n((?:          .*(?:\n|$)|\n)+)", aggregate)
     assert block, "missing aggregate script"
     script = textwrap.dedent(block.group(1))
     for non_main, docs_only in itertools.product((False, True), repeat=2):

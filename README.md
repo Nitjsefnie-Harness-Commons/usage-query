@@ -314,7 +314,7 @@ never lower it to turn a build green.
 
 | Workflow | What it does |
 | --- | --- |
-| `ci gate` | Runs on every pull request, push and manual run. A change limited to Markdown (`*.md`), the root `LICENSE` or the root `.gitignore` skips `lint`, `types`, `tests`, `audit`, `codeql` and `actionlint`. Other changes skip `actionlint` unless they touch a workflow or `.github/dependabot.yml`. The comparison uses the pull request base, the merge base with the default branch for other branches, or the previous tip for default-branch pushes. All six checks run on a missing or empty diff, a tag push or a manual run. The `aggregate` job fails on a failed, cancelled or unexpectedly skipped check. |
+| `ci gate` | Runs on every pull request, push to `main` and manual run. A change limited to Markdown (`*.md`), the root `LICENSE` or the root `.gitignore` skips `lint`, `types`, `tests`, `audit`, `codeql` and `actionlint`. Other changes skip `actionlint` unless they touch a workflow or `.github/dependabot.yml`. The comparison uses the pull request base or the previous tip for default-branch pushes. All six checks run on a missing or empty diff or a manual run. The `aggregate` job fails on a failed, cancelled or unexpectedly skipped check, a committed merge-conflict marker, a pull request head missing a gate-defining commit of `main`, or a commit whose scope names a workflow without type `ci`. |
 | `secret scan` | Scans the full Git history and working tree on every pull request and push to `main`, including documentation changes. It also runs with manual CI checks and daily at 05:26 UTC. The scan reads `.gitleaksignore` from the pull request base, the previous tip on a push or the default branch on scheduled and manual runs. Merge any new fingerprint before enabling a scan that needs it. |
 | `tests` | `run_tests.py` across 3 OSes × 5 Pythons, plus a single-run coverage job — the matrix would otherwise report the same coverage number fifteen times. |
 | `lint` / `types` | pylint + pycodestyle, and pyright. |
@@ -326,6 +326,7 @@ never lower it to turn a build green.
 | `pin test screen` | `Nitjsefnie-Actions/pin-guard`: lists a pull request's test lines that may assert on a pinned dependency version, as review comments. Not a gate. |
 | `comment share` | `Nitjsefnie-Actions/comment-ratchet`: gates each tracked source file's comment share against a 15% target, with per-file records in `.github/comment-share.json` that only tighten. A push to `main` commits the tightened records itself. |
 | `size baseline` | `Nitjsefnie-Actions/size-ratchet`: gates each file's line count against its type's ceiling or its record in `.github/size-baseline.json`, and budgets the `tests/` tree's total; only a `feat` commit may raise that budget. A push to `main` commits the tightened records itself. |
+| `scorecard` | OpenSSF Scorecard on the default branch, weekly (Saturday 02:23 UTC) and on demand, with the result published to code scanning. A trend signal, not a gate. |
 | `tag` | Watches `usage_query_lib/__init__.py`. When `__version__` changes on `main`, it waits for every other check on that commit and then pushes `v<version>`. |
 | `release` | Fires on that tag: runs every suite, builds the wheel, and publishes `SHA256SUMS` beside it. |
 
