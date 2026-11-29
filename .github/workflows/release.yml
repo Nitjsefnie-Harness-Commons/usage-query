@@ -9,6 +9,12 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      replace:
+        description: 'Replace the assets of a release that already has them'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,9 +35,9 @@ jobs:
           # .git/config lets any later step reuse it.
           persist-credentials: false
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
 
       - name: Install the build backend
         run: python -m pip install --upgrade pip build
@@ -50,7 +56,19 @@ jobs:
         run: python run_tests.py
 
       - name: Build the wheel
-        run: python -m build --wheel
+        # The wheel records each file's date and permission bits. The dates
+        # come from SOURCE_DATE_EPOCH, the tagged commit's own time; the bits
+        # of tracked files are set to git's whatever umask made the checkout;
+        # generated files get umask 022, after the rm drops the build/ and
+        # egg-info that `pip install .` left under its own umask. So these
+        # commands, run on a checkout of the tag, reproduce the published hash.
+        run: |
+          rm -rf -- build ./*.egg-info
+          umask 022
+          git ls-files -z | xargs -0 chmod a+rX,go-w --
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct HEAD)"
+          export SOURCE_DATE_EPOCH
+          python -m build --wheel
 
       - name: Publish checksums beside the wheel
         working-directory: dist
@@ -61,15 +79,16 @@ jobs:
       - name: Attach the wheel and its checksums to the release
         env:
           GH_TOKEN: ${{ github.token }}
+          REPLACE: ${{ inputs.replace }}
         # `gh`, not a third-party action. This is the one job here holding
         # contents: write, so every action it runs is code with permission
         # to publish under this repo's name — and `gh` is preinstalled on
         # the runner and maintained by GitHub. Dropping the dependency is a
         # smaller supply chain for the step that needs it least.
         #
-        # Both branches exist because the two triggers differ: a tag push
-        # creates the release, while a workflow_dispatch rerun finds it
-        # already there and must replace the assets rather than fail.
+        # A release that already has assets keeps them unless the run was
+        # dispatched with `replace`: published assets are what consumers
+        # already verified.
         run: |
           case "$GITHUB_REF" in
             refs/tags/*) tag="${GITHUB_REF#refs/tags/}" ;;
@@ -81,8 +100,13 @@ jobs:
               ;;
           esac
 
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag exists; replacing its assets."
+          if assets="$(gh release view "$tag" --json assets --jq '.assets | length' 2>/dev/null)"; then
+            if [ "$assets" != 0 ] && [ "$REPLACE" != true ]; then
+              echo "Release $tag already has $assets asset(s); not replacing them." >&2
+              echo "Dispatch release.yml against $tag with replace: true to replace them." >&2
+              exit 1
+            fi
+            echo "Release $tag exists; uploading its assets."
             gh release upload "$tag" dist/*.whl dist/SHA256SUMS --clobber
           else
             gh release create "$tag" --title "$tag" --generate-notes \

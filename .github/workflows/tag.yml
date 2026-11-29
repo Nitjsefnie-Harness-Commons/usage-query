@@ -33,7 +33,8 @@ on:
   push:
     branches: [main]
     paths:
-      # The narrowest possible allow-list: the file that holds __version__.
+      # An allow-list on purpose: a deny-list would run on every push and
+      # end red at "Refuse to re-tag" while the version stays tagged.
       - 'usage_query_lib/__init__.py'
   workflow_dispatch:
     inputs:
@@ -190,9 +191,8 @@ jobs:
         # is what fires for a tag a HUMAN pushes. It does not fire for the
         # tag the step above just pushed, because that push was
         # authenticated with GITHUB_TOKEN. Dispatching is the documented
-        # way through, and it composes safely with the push trigger:
-        # release.yml replaces the assets on a release that already exists
-        # rather than failing, so firing twice is not a problem.
+        # way through; a second run refuses to replace the release's
+        # assets unless dispatched with `replace`.
         run: |
           gh workflow run release.yml --repo "$REPO" --ref "$TAG"
           echo "Dispatched release.yml against $TAG."
