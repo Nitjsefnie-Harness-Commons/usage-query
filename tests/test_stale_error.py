@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""A failed live fetch served from the cache says why, end to end.
-
-Every provider that falls back to a cached reading when its live fetch raised
-tags the entry with `_stale_error` ("<ExceptionType>: <message>", the form
-`errors` uses) beside `_stale_age`, and the plain table appends it to the
-account cell. A reading served with no fetch attempt carries neither.
-
-Everything runs through `main()`: only the network call and the credential
-lookup are replaced, so the real query function, cache read, table renderer
-and exit-code logic are what the assertions see.
-"""
+"""Provider readings, cache fallback and CLI output with a frozen clock and scripted network."""
 import io
 import json
 import os
@@ -25,6 +15,7 @@ import _util  # noqa: E402
 from test_usage_query_behavior import (  # noqa: E402
     _frozen_clock, _zai_envelope, _zai_sources)
 from test_usage_query_oauth import _codex_payload  # noqa: E402
+from test_claude_accounts import run  # noqa: E402
 
 
 USAGE_QUERY = os.path.join(_util.SCRIPTS, "query.py")
@@ -44,12 +35,7 @@ def _load():
 
 
 class _Rig:
-    """One provider wired to temp files and a scripted network.
-
-    `fetch` is the mock standing in for the provider's one network call;
-    `outcome` is what it does next: an exception to raise, or the payload to
-    answer with. `seed(age)` writes the provider's cache `age` seconds old.
-    """
+    """One provider with isolated files. Its fetch returns or raises `outcome`."""
 
     def __init__(self, mod, tmp, provider, stack):
         self.mod, self.provider, self.tmp = mod, provider, tmp
@@ -60,22 +46,22 @@ class _Rig:
         self.ttl = mod.CACHE_TTL
         cred = os.path.join(tmp, provider + "-cred.json")
         Path(cred).write_text("{}", encoding="utf-8")
-        win = {"utilization": 7, "resets_at": None}
+        session_reset, weekly_reset = "2026-08-28T15:00:00Z", "2026-09-01T00:00:00Z"
         if provider == "claude":
             self.cache, self.payload = os.path.join(tmp, "claude.cache"), {
-                "five_hour": win, "seven_day": {"utilization": 8,
-                                                "resets_at": None}}
+                "five_hour": {"utilization": 60, "resets_at": session_reset},
+                "seven_day": {"utilization": 8, "resets_at": None},
+                "limits": [{"scope": {"surface": "API"}, "group": "weekly", "percent": 75, "resets_at": weekly_reset}]}
             self.target = "_get_retry"
             self.ttl = mod.CLAUDE_ACCOUNT_CACHE_TTL
             stack.enter_context(mock.patch.object(mod, "CLAUDE_CRED", cred))
             stack.enter_context(mock.patch.object(mod, "CACHE", self.cache))
             stack.enter_context(mock.patch.object(mod, "_claude_access_token", return_value="token"))
         elif provider == "kimi":
-            block = {"limit": "100", "remaining": "60",
-                     "resetTime": "2026-09-01T00:00:00Z"}
+            block = {"limit": "100", "remaining": "40", "resetTime": session_reset}
             self.cache, self.payload = os.path.join(tmp, "kimi.cache"), {
                 "limits": [{"window": {"duration": 300, "timeUnit": "MINUTE"},
-                            "detail": block}], "usage": block}
+                            "detail": block}], "usage": dict(block, remaining="25", resetTime=weekly_reset)}
             self.target = "_get"
             stack.enter_context(mock.patch.object(mod, "KIMI_CRED", cred))
             stack.enter_context(mock.patch.object(mod, "KIMI_CACHE", self.cache))
@@ -129,6 +115,7 @@ class _Rig:
     def entry(self):
         rc, raw, err = self.main("--json")
         got = json.loads(raw)
+        assert raw == json.dumps(got, indent=2) + "\n", raw
         return rc, got["usage"][self.provider], got["errors"], err
 
     def cell(self):
@@ -194,7 +181,7 @@ def test_a_fresh_live_read_carries_neither_stale_field(tmp):
     _each(tmp, check)
 
 
-def test_a_cache_hit_inside_the_ttl_makes_no_fetch_and_no_stale_error(tmp):
+def test_cache_hits_and_refresh_failures_at_the_ttl_boundary(tmp):
     def check(rig):
         assert rig.ttl >= {"claude": 300, "codex": 600}.get(rig.provider, rig.ttl), "a miss there is too expensive to court"
         rig.seed(rig.ttl - 1)
@@ -205,13 +192,6 @@ def test_a_cache_hit_inside_the_ttl_makes_no_fetch_and_no_stale_error(tmp):
         assert cell == rig.display and "refresh failed" not in text, text
         assert rig.fetch.call_count == 0, rig.fetch.call_args_list
 
-    _each(tmp, check)
-
-
-def test_the_ttl_edge_decides_between_no_fetch_and_a_labelled_failure(tmp):
-    """The other side of the previous boundary: one second past the TTL the
-    fetch happens, fails, and the stale reading carries the error."""
-    def check(rig):
         rig.seed(rig.ttl + 1)
         rc, entry, errors, _ = rig.entry()
         assert rc == 0 and errors == {}, (rc, errors)
@@ -220,6 +200,60 @@ def test_the_ttl_edge_decides_between_no_fetch_and_a_labelled_failure(tmp):
         assert entry["_stale_error"] == rig.error, entry
 
     _each(tmp, check)
+
+
+def test_non_finite_cached_windows_are_provider_errors(tmp):
+    def assert_error(rig):
+        rig.seed(0)
+        rc, raw, _ = rig.main("--json")
+        got = json.loads(raw)
+        assert rc == 1 and set(got["errors"]) == {rig.provider} and got["usage"] == {}, got
+
+    def check(rig):
+        data = rig.payload
+        if rig.provider == "claude":
+            data["five_hour"].update(utilization="NaN", resets_at=None)
+        elif rig.provider == "kimi":
+            for quota in ({"limit": "Infinity", "used": "1"}, {"limit": "0", "used": "NaN"},
+                          {"limit": "0", "remaining": "NaN"}):
+                data["usage"] = dict(quota, resetTime=None)
+                assert_error(rig)
+            for window in ({"duration": "Infinity"}, {"duration": "Infinity", "timeUnit": "unknown"},
+                           {"duration": "1e305", "timeUnit": "TIME_UNIT_HOUR"}):
+                data["usage"] = {"limit": "100", "used": "1", "resetTime": None, "window": window}
+                assert_error(rig)
+            return
+        elif rig.provider == "codex":
+            data["rateLimits"]["primary"].update(usedPercent="-Infinity", resetsAt=None)
+        else:
+            data["data"]["limits"][0].update(percentage="NaN", nextResetTime=None)
+        assert_error(rig)
+
+    _each(tmp, check)
+
+
+def test_cached_windows_keep_their_own_pace_and_recovery(tmp):
+    def check(rig):
+        rig.seed(0)
+        _, reading, _, _ = rig.entry()
+        five = reading["five_hour"]
+        expected = {"codex": (20, None), "zai": (40, None)}.get(rig.provider, (40, "1h00m"))
+        assert (five["pace_pct"], five["recover_in"]) == expected, five
+        if rig.provider in ("claude", "kimi"):
+            weekly = reading["_scoped"][0] if rig.provider == "claude" else reading["weekly"]
+            assert (weekly["pace_pct"], weekly["recover_in"]) == (50, "1d18h"), weekly
+            row = rig.mod._table_rows(rig.display, reading)[0]
+            assert (row[2], row[3], row[6]) == ("60%", "40%", "OVER PACE (on pace in 1h00m)"), row
+
+    _each(tmp, check)
+
+
+def test_json_writer_leaves_stdout_empty_on_a_non_finite_value(tmp):
+    del tmp
+    mod = _load()
+    with mock.patch.object(mod, "query_claude", return_value={"extra": [1, float("inf")]}):
+        rc, raw, _ = run(mod, "--json")
+    assert rc != 0 and raw == "", (rc, raw)
 
 
 def test_claude_lock_timeout_and_pending_swap_fallbacks_carry_no_error(tmp):

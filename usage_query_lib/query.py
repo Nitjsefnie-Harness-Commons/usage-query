@@ -129,6 +129,7 @@ import base64
 import glob
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -344,6 +345,21 @@ def _reset_info(iso):
     label = dt.astimezone().strftime("%Y-%m-%d %H:%M") + \
         " machine-local (already adjusted; use as-is, no tz conversion)"
     return label, dur
+
+
+def _finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("expected a finite number")
+    return number
+
+
+def _usage_window(utilization, reset, seconds):
+    pct = _finite_float(utilization)
+    at, dur = _reset_info(reset)
+    return {"pct": pct, "resets_at": at, "resets_in": dur,
+            "pace_pct": _pace_pct(reset, seconds),
+            "recover_in": _recover_dur(reset, seconds, pct)}
 
 
 def _pace_pct(iso, window_secs):
@@ -963,14 +979,7 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
         # The API returns a window as null when the account has no usage in it
         # (seen for five_hour on an idle account); read that as 0% and inactive.
         block = data[src] or {"utilization": 0, "resets_at": None}
-        at, dur = _reset_info(block["resets_at"])
-        out[key] = {"pct": float(block["utilization"]),
-                    "resets_at": at, "resets_in": dur,
-                    "pace_pct": _pace_pct(block["resets_at"],
-                                          CLAUDE_WINDOW_SECS.get(key)),
-                    "recover_in": _recover_dur(block["resets_at"],
-                                               CLAUDE_WINDOW_SECS.get(key),
-                                               float(block["utilization"]))}
+        out[key] = _usage_window(block["utilization"], block["resets_at"], CLAUDE_WINDOW_SECS[key])
         if block.get("_full_at"):
             out[key]["stale_age"] = int(now - block["_full_at"])
     # Model- or surface-SCOPED caps live ONLY in the limits[] array — the flat
@@ -991,15 +1000,8 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
                  or scope.get("surface") or "scoped")
         group = str(it.get("group") or "")
         win_label = {"weekly": "7d", "session": "5h"}.get(group, group or "?")
-        at, dur = _reset_info(it.get("resets_at"))
-        scoped.append({"label": f"{win_label}:{model}",
-                       "pct": float(it.get("percent") or 0),
-                       "resets_at": at, "resets_in": dur,
-                       "pace_pct": _pace_pct(it.get("resets_at"),
-                                             group_secs.get(group)),
-                       "recover_in": _recover_dur(it.get("resets_at"),
-                                                  group_secs.get(group),
-                                                  float(it.get("percent") or 0))})
+        window = _usage_window(it.get("percent") or 0, it.get("resets_at"), group_secs.get(group))
+        scoped.append({"label": f"{win_label}:{model}", **window})
         if it.get("_full_at"):
             scoped[-1]["stale_age"] = int(now - it["_full_at"])
     if scoped:
@@ -1178,31 +1180,25 @@ def _kimi_window_secs(win):
     'TIME_UNIT_MINUTE'}), for the linear-pace ceiling. Returns None if the field is
     absent/unrecognized; the caller for the top-level `usage` ('weekly') block —
     which carries no window today — falls back to KIMI_WEEKLY_SECS (7 days)."""
-    dur = float(win.get("duration") or 0)
+    dur = _finite_float(win.get("duration") or 0)
     if not dur:
         return None
     unit = str(win.get("timeUnit") or "")
     for name, secs in (("SECOND", 1), ("MINUTE", 60), ("HOUR", 3600),
                        ("DAY", 86400), ("WEEK", 604800)):
         if name in unit:
-            return dur * secs
+            return _finite_float(dur * secs)
     return None
 
 
 def _kimi_pct(block):
-    """Utilization percent (used/limit*100) from a Kimi usage block. The /usages
-    payload is protobuf-JSON, which OMITS zero-valued fields — so an unused window
-    has `limit`+`remaining` but NO `used` key. Derive used from limit-remaining
-    when `remaining` is present (always, in observed payloads); fall back to the
-    explicit `used` otherwise. Values arrive as strings; float() coerces them."""
-    limit = float(block["limit"])
-    if not limit:
-        return 0.0
+    """Kimi omits zero-valued fields. Prefer limit minus remaining to used."""
+    limit = _finite_float(block["limit"])
     if "remaining" in block:
-        used = limit - float(block["remaining"])
+        used = limit - _finite_float(block["remaining"])
     else:
-        used = float(block.get("used") or 0)
-    return used / limit * 100.0
+        used = _finite_float(block.get("used") or 0)
+    return used / limit * 100.0 if limit else 0.0
 
 
 def query_kimi():
@@ -1242,21 +1238,13 @@ def query_kimi():
     if five is None and limits:
         five = limits[0]
     d = (five or {}).get("detail") or {}
-    s_at, s_dur = _reset_info(d["resetTime"])
     s_win = _kimi_window_secs((five or {}).get("window") or {})
     wk = data["usage"]
-    w_at, w_dur = _reset_info(wk["resetTime"])
     # No window field on the usage block today -> default to the 7-day weekly.
     w_win = _kimi_window_secs(wk.get("window") or {}) or KIMI_WEEKLY_SECS
     out = {}
-    out["five_hour"] = {"pct": _kimi_pct(d), "resets_at": s_at, "resets_in": s_dur,
-                        "pace_pct": _pace_pct(d["resetTime"], s_win),
-                        "recover_in": _recover_dur(d["resetTime"], s_win,
-                                                   _kimi_pct(d))}
-    out["weekly"] = {"pct": _kimi_pct(wk), "resets_at": w_at, "resets_in": w_dur,
-                     "pace_pct": _pace_pct(wk["resetTime"], w_win),
-                     "recover_in": _recover_dur(wk["resetTime"], w_win,
-                                                _kimi_pct(wk))}
+    out["five_hour"] = _usage_window(_kimi_pct(d), d["resetTime"], s_win)
+    out["weekly"] = _usage_window(_kimi_pct(wk), wk["resetTime"], w_win)
     if age:
         out["_stale_age"] = age
     if stale_error:
@@ -1520,13 +1508,8 @@ def _normalize_zai(envelope, peak_note):
         seconds = ZAI_UNIT_SECS.get(unit, 0) * number or None
         reset_iso = _codex_reset_iso(
             (float(it.get("nextResetTime") or 0) / 1000.0) or None)
-        at, dur = _reset_info(reset_iso)
-        pct = float(it.get("percentage") or 0)
-        window = {"pct": pct,
-                  "resets_at": at, "resets_in": dur,
-                  "pace_pct": _pace_pct(reset_iso, seconds),
-                  "recover_in": _recover_dur(reset_iso, seconds, pct),
-                  "peak_note": peak_note}
+        window = _usage_window(it.get("percentage") or 0, reset_iso, seconds)
+        window["peak_note"] = peak_note
         key = {5 * 3600: "five_hour", 7 * 86400: "weekly"}.get(seconds or 0)
         if key and key not in out:
             out[key] = window
@@ -2060,16 +2043,7 @@ def _codex_window(block):
     """Normalize one app-server primary/secondary rate-limit window."""
     reset_iso = _codex_reset_iso(block.get("resetsAt"))
     minutes = float(block.get("windowDurationMins") or 0)
-    pct = float(block.get("usedPercent") or 0)
-    at, dur = _reset_info(reset_iso)
-    seconds = minutes * 60 if minutes else None
-    return {
-        "pct": pct,
-        "resets_at": at,
-        "resets_in": dur,
-        "pace_pct": _pace_pct(reset_iso, seconds),
-        "recover_in": _recover_dur(reset_iso, seconds, pct),
-    }
+    return _usage_window(block.get("usedPercent") or 0, reset_iso, minutes * 60)
 
 
 def _normalize_codex(data):
@@ -2153,10 +2127,9 @@ def _codex_credits(data):
     block = data.get("credits")
     if not isinstance(block, dict):
         return None
-    raw_balance = block.get("balance")
     try:
-        balance = None if raw_balance is None else float(raw_balance)
-    except (TypeError, ValueError):
+        balance = _finite_float(block.get("balance"))
+    except (TypeError, ValueError, OverflowError):
         balance = None
     spend_reached = bool(data.get("spendControlReached"))
     has = bool(block.get("hasCredits"))
@@ -2467,8 +2440,11 @@ def main(argv=None):
             output["claude_accounts"] = accounts
         if openrouter is not None:
             output["openrouter"] = openrouter
-        json.dump(output, sys.stdout, indent=2)
-        sys.stdout.write("\n")
+        try:
+            print(json.dumps(output, indent=2, allow_nan=False))
+        except ValueError as exc:
+            print(f"Cannot encode usage as JSON: {exc}", file=sys.stderr)
+            return 1
     else:
         rows = []
         provider_notes = []

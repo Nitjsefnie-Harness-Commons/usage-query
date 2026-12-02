@@ -47,7 +47,7 @@ def test_the_rpc_shape_carries_credits_and_spend_control(tmp):
     assert got["spendControlReached"] is False
 
 
-def test_usable_credits_are_public_and_numeric(tmp):
+def test_credits_report_a_finite_balance_or_null(tmp):
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_credits_public")
     out = _result(mod, _spent_payload())
@@ -59,6 +59,12 @@ def test_usable_credits_are_public_and_numeric(tmp):
         "approx_local_messages": [15595, 81092],
         "approx_cloud_messages": [2495, 15595],
         "usable": True}, out["credits"]
+    for raw, expected in ((_CREDITS["balance"], 62378.5917775), ("NaN", None),
+                          ("1e999", None), ("-Infinity", None), ("unavailable", None)):
+        codex = _result(mod, _spent_payload(balance=raw))
+        data = json.loads(_main_text(mod, codex=codex, argv=("--json",)))
+        block = data["usage"]["codex"]["credits"]
+        assert block["balance"] == expected and block["usable"] is True, block
 
 
 def test_each_limit_alone_makes_credits_unusable(tmp):
@@ -87,48 +93,21 @@ def test_a_payload_without_credits_adds_nothing(tmp):
     assert "credits" not in text.lower(), text
 
 
-def test_json_reports_the_balance(tmp):
-    del tmp
-    mod = _util.load(USAGE_QUERY, "usage_query_credits_json")
-    data = json.loads(_main_text(mod, codex=_result(mod, _spent_payload()),
-                                 argv=("--json",)))
-    block = data["usage"]["codex"]["credits"]
-    assert block["balance"] == 62378.5917775
-    assert block["usable"] is True
+def _weekly_row(text):
+    return next(row for row in text.splitlines() if " 7d " in row)
 
 
-def _codex_rows(text):
-    lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith("Codex"))
-    rows = [lines[start]]
-    for line in lines[start + 1:]:
-        if not line.startswith(" "):
-            break
-        rows.append(line)
-    return rows
-
-
-def test_a_spent_window_served_by_credits_says_so(tmp):
+def test_a_spent_window_reports_whether_credits_can_serve(tmp):
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_credits_text")
-    text = _main_text(mod, codex=_result(mod, _spent_payload()))
-    weekly = next(r for r in _codex_rows(text) if " 7d " in r)
-    assert "SPENT (credits serving)" in weekly, text
-    assert "OVER PACE" not in weekly, text
-    assert ("Codex credits: balance 62379 (~15595-81092 local / "
-            "~2495-15595 cloud messages); usable past a spent window") in text, text
-
-
-def test_a_spent_window_without_usable_credits_reads_spent(tmp):
-    del tmp
-    mod = _util.load(USAGE_QUERY, "usage_query_credits_text_dead")
-    text = _main_text(mod, codex=_result(
-        mod, _spent_payload(overage_limit_reached=True)))
-    weekly = next(r for r in _codex_rows(text) if " 7d " in r)
-    assert "SPENT" in weekly and "credits serving" not in weekly, text
-    assert ("Codex credits: balance 62379 (~15595-81092 local / "
-            "~2495-15595 cloud messages); not usable: overage limit "
-            "reached") in text, text
+    prefix = "Codex credits: balance 62379 (~15595-81092 local / ~2495-15595 cloud messages); "
+    for reached, reason in ((False, "usable past a spent window"),
+                            (True, "not usable: overage limit reached")):
+        text = _main_text(mod, codex=_result(mod, _spent_payload(overage_limit_reached=reached)))
+        weekly = _weekly_row(text)
+        assert "SPENT" in weekly and "OVER PACE" not in weekly, text
+        assert ("credits serving" not in weekly if reached else "SPENT (credits serving)" in weekly), text
+        assert prefix + reason in text, text
 
 
 def test_a_window_under_100_keeps_its_pace_flag(tmp):
@@ -138,7 +117,7 @@ def test_a_window_under_100_keeps_its_pace_flag(tmp):
     payload = _spent_payload()
     payload["rate_limit"]["primary_window"]["used_percent"] = 95
     text = _main_text(mod, codex=_result(mod, payload))
-    weekly = next(r for r in _codex_rows(text) if " 7d " in r)
+    weekly = _weekly_row(text)
     assert "SPENT" not in weekly, text
 
 

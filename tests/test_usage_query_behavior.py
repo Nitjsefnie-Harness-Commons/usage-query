@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Formatting, pace arithmetic and command-line coverage for the tool."""
+"""Formatting and CLI behavior."""
 import contextlib
 import io
 import json
@@ -62,24 +62,6 @@ def _campaign_clause(night, state):
     return ("GLM-5.3-Flash 2x quota nightly 23:00-09:00 UTC+8 "
             f"({_campaign_local(night)} local) until 2026-10-08 09:00 UTC+8, "
             + state)
-
-
-def test_pace_arithmetic_marks_over_pace_and_recovery_time(tmp):
-    del tmp
-    mod = _load()
-    frozen = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    reset = "2026-01-01T03:00:00+00:00"
-    with _frozen_clock(mod, frozen):
-        assert mod._pace_pct(reset, 5 * 3600) == 40.0
-        assert mod._recover_dur(reset, 5 * 3600, 60.0) == "1h00m"
-        rows = mod._table_rows("Claude", {
-            "five_hour": {"pct": 60.0, "pace_pct": 40.0,
-                          "recover_in": "1h00m", "resets_at": "reset",
-                          "resets_in": "3h"},
-        })
-    assert rows[0][2] == "60%"
-    assert rows[0][3] == "40%"
-    assert rows[0][6] == "OVER PACE (on pace in 1h00m)"
 
 
 def test_reset_rendering_handles_inactive_and_unknown_length_windows(tmp):
