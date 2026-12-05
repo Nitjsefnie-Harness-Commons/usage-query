@@ -8,6 +8,7 @@ import sys
 import time
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -125,7 +126,7 @@ def _assert_provider_selection(mod, flag, selected):
         calls[name] = calls.get(name, 0) + 1
         return {"five_hour": {"pct": 1}}
 
-    with mock.patch.object(mod, "query_claude", side_effect=lambda: result("claude")), \
+    with mock.patch.object(mod, "query_claude", side_effect=lambda **_kwargs: result("claude")), \
             mock.patch.object(mod, "query_kimi", side_effect=lambda: result("kimi")), \
             mock.patch.object(mod, "query_codex", side_effect=lambda: result("codex")), \
             mock.patch.object(mod, "query_zai", side_effect=lambda: result("zai")):
@@ -153,7 +154,7 @@ def test_an_uninstalled_provider_is_skipped_not_reported_as_an_error(tmp):
     mod = _load()
     absent = mod.ProviderNotConfigured("Kimi is not configured on this machine")
     with mock.patch.object(mod, "query_claude",
-                           side_effect=lambda: {"five_hour": {"pct": 1}}), \
+                           side_effect=lambda **_kwargs: {"five_hour": {"pct": 1}}), \
             mock.patch.object(mod, "query_kimi", side_effect=absent), \
             mock.patch.object(mod, "query_codex",
                               side_effect=lambda: {"five_hour": {"pct": 2}}), \
@@ -188,27 +189,18 @@ def test_naming_an_uninstalled_provider_is_still_an_error(tmp):
 def test_a_removed_provider_is_not_spoken_for_by_its_leftover_cache(tmp):
     """The credential check runs before the cache read, so a cache written
     while the provider was installed cannot answer for it afterwards."""
-    mod = _load()
-    cache = os.path.join(tmp, "kimi-cache.json")
-    with open(cache, "w", encoding="utf-8") as fh:
-        json.dump({"data": {"limits": []}, "fetched_at": 2 ** 31}, fh)
-    with mock.patch.object(mod, "KIMI_CACHE", cache), \
-            mock.patch.object(mod, "KIMI_CRED",
-                              os.path.join(tmp, "absent.json")):
-        try:
-            mod.query_kimi()
-        except mod.ProviderNotConfigured:
-            pass
-        else:
-            raise AssertionError("a leftover cache answered for a removed provider")
-    with mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache.json")), \
-            _zai_sources(mod, cred=os.path.join(tmp, "zai-absent.json")):
-        try:
-            mod.query_zai()
-        except mod.ProviderNotConfigured:
-            pass
-        else:
-            raise AssertionError("a leftover cache answered for a removed provider")
+    mod, cache, absent = _load(), os.path.join(tmp, "cache.json"), os.path.join(tmp, "absent.json")
+    for age in (1, 10 ** 5):
+        Path(cache).write_text(json.dumps({"data": {"limits": []}, "fetched_at": time.time() - age}), encoding="utf-8")
+        for query, removed in ((mod.query_kimi, mock.patch.multiple(mod, KIMI_CACHE=cache, KIMI_CRED=absent)),
+                               (mod.query_codex, mock.patch.multiple(mod, CODEX_CACHE=cache, CODEX_AUTH=absent)),
+                               (mod.query_zai, _zai_sources(mod, cred=absent))):
+            with removed, mock.patch.object(mod, "ZAI_CACHE", cache), mock.patch.object(mod, "_get", side_effect=AssertionError("fetched")):
+                try:
+                    query()
+                except mod.ProviderNotConfigured:
+                    continue
+            raise AssertionError(f"a {age} s leftover cache answered for {query.__name__}")
 
 
 def test_version_flag_prints_the_tool_version_without_querying(tmp):
@@ -283,35 +275,6 @@ def test_zai_peak_note_follows_the_published_window(tmp):
             assert mod._zai_peak_note() == expected, moment.isoformat()
 
 
-def test_zai_billing_status_names_hours_and_next_transition(tmp):
-    del tmp
-    mod = _load()
-    cases = [
-        (datetime(2026, 1, 5, 5, 0, tzinfo=timezone.utc),
-         "off-peak", 0.5, "peak", "2026-01-05T14:00:00+08:00", "1h00m"),
-        (datetime(2026, 1, 5, 6, 0, tzinfo=timezone.utc),
-         "peak", 1.0, "off-peak", "2026-01-05T18:00:00+08:00", "4h00m"),
-        (datetime(2026, 1, 5, 10, 0, tzinfo=timezone.utc),
-         "off-peak", 0.5, "peak", "2026-01-06T14:00:00+08:00", "20h00m"),
-        (datetime(2026, 1, 9, 10, 0, tzinfo=timezone.utc),
-         "off-peak", 0.5, "peak", "2026-01-12T14:00:00+08:00", "2d20h"),
-        (datetime(2026, 1, 10, 15, 0, tzinfo=timezone.utc),
-         "off-peak", 0.5, "peak", "2026-01-12T14:00:00+08:00", "1d15h"),
-    ]
-    for moment, state, multiplier, next_state, next_at, next_in in cases:
-        status = mod._zai_billing_status(moment)
-        assert status["state"] == state, moment.isoformat()
-        assert status["multiplier"] == multiplier, moment.isoformat()
-        assert status["peak_hours"] == "Mon-Fri 14:00-18:00 UTC+8"
-        assert status["off_peak_hours"] == (
-            "Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun")
-        assert status["next_transition"] == {
-            "state": next_state,
-            "at": next_at,
-            "in": next_in,
-        }, moment.isoformat()
-
-
 def test_zai_human_and_json_output_include_billing_schedule(tmp):
     del tmp
     mod = _load()
@@ -354,17 +317,15 @@ def test_zai_human_and_json_output_include_billing_schedule(tmp):
 
 def test_zai_query_reads_the_documented_key_file_and_caches(tmp):
     mod = _load()
-    key_file = os.path.join(tmp, "api-key")
-    with open(key_file, "w", encoding="utf-8") as fh:
-        fh.write("k" * 49 + "\r\n")
-    cache = os.path.join(tmp, "zai-cache.json")
-    with _zai_sources(mod, files=(key_file,)), \
-            mock.patch.object(mod, "ZAI_CACHE", cache), \
-            mock.patch.object(mod, "ZAI_RESETS_CACHE",
-                              os.path.join(tmp, "zai-resets.json")), \
-            mock.patch.object(mod, "_get_retry",
-                              side_effect=lambda *a, **k: _zai_envelope()):
-        out = mod.query_zai()
+    key_file, cache = os.path.join(tmp, "api-key"), os.path.join(tmp, "zai-cache.json")
+    for key, fetched in (("k" * 49, True), ("k" * 49, False), ("j" * 49, True)):  # a changed key is another account
+        Path(key_file).write_text(key + "\r\n", encoding="utf-8")
+        with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", cache), \
+                mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), \
+                mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()) as get:
+            out = mod.query_zai()
+        assert (mod.ZAI_URL, mod._zai_headers(key)) in [c.args for c in get.call_args_list] if fetched else not get.called, key
+        assert key not in Path(cache).read_text(encoding="utf-8"), "the cache stored the key"
     assert out["_plan_type"] == "lite"
     assert out["_billing"]["peak_hours"] == "Mon-Fri 14:00-18:00 UTC+8"
     assert set(out["_billing"]["next_transition"]) == {"state", "at", "in"}
@@ -381,12 +342,9 @@ def test_zai_key_resolution_follows_the_spawn_launchers(tmp):
     override = os.path.join(tmp, "api-key")
     shipped = os.path.join(tmp, "zai-api-key")
     cred = os.path.join(tmp, "auth.json")
-    with open(override, "w", encoding="utf-8") as fh:
-        fh.write("from-override-file\n")
-    with open(shipped, "w", encoding="utf-8") as fh:
-        fh.write("from-shipped-copy\n")
-    with open(cred, "w", encoding="utf-8") as fh:
-        json.dump({"zai": {"type": "api", "key": "from-auth-json"}}, fh)
+    Path(override).write_text("from-override-file\n", encoding="utf-8")
+    Path(shipped).write_text("from-shipped-copy\n", encoding="utf-8")
+    Path(cred).write_text(json.dumps({"zai": {"type": "api", "key": "from-auth-json"}}), encoding="utf-8")
 
     files = (override, shipped)
     with _zai_sources(mod, env="from-environment", files=files, cred=cred):
@@ -400,8 +358,7 @@ def test_zai_key_resolution_follows_the_spawn_launchers(tmp):
 
     # An empty override file is not a key: fall through, do not authenticate
     # with "".
-    with open(override, "w", encoding="utf-8") as fh:
-        fh.write("   \n")
+    Path(override).write_text("   \n", encoding="utf-8")
     with _zai_sources(mod, files=files, cred=cred):
         assert mod._zai_cred() == "from-shipped-copy"
 
@@ -419,8 +376,7 @@ def test_zai_key_resolution_follows_the_spawn_launchers(tmp):
 def test_zai_query_rejects_a_keyless_entry_and_an_error_envelope(tmp):
     mod = _load()
     cred = os.path.join(tmp, "auth.json")
-    with open(cred, "w", encoding="utf-8") as fh:
-        json.dump({"zai": {"type": "api"}}, fh)
+    Path(cred).write_text(json.dumps({"zai": {"type": "api"}}), encoding="utf-8")
     with _zai_sources(mod, cred=cred):
         try:
             mod.query_zai()
@@ -428,8 +384,7 @@ def test_zai_query_rejects_a_keyless_entry_and_an_error_envelope(tmp):
             assert "no API key" in str(exc)
         else:
             raise AssertionError("a keyless zai entry authenticated")
-    with open(cred, "w", encoding="utf-8") as fh:
-        json.dump({"zai": {"type": "api", "key": "k"}}, fh)
+    Path(cred).write_text(json.dumps({"zai": {"type": "api", "key": "k"}}), encoding="utf-8")
     bad = _zai_envelope()
     bad["code"] = 500
     bad["msg"] = "boom"
@@ -499,58 +454,6 @@ def test_no_banked_reset_note_when_none_are_available(tmp):
             rc = mod.main([])
     assert rc == 0
     assert "banked reset" not in out.getvalue()
-
-
-def test_zai_offpeak_promo_bills_every_hour_at_half_rate(tmp):
-    """'From September 25 to October 7, 2026, all-day usage will be charged
-    at the off-peak rate': even the weekday 14:00-18:00 window bills 0.5x
-    between 2026-09-25 00:00 and 2026-10-08 00:00 UTC+8 (end exclusive)."""
-    del tmp
-    mod = _load()
-    cases = [
-        # 15:00 UTC+8 the day before the promo: still an ordinary peak hour.
-        (datetime(2026, 9, 24, 7, 0, tzinfo=timezone.utc), "peak", 1.0),
-        # The promo's first minute swallows what would be Thursday peak.
-        (datetime(2026, 9, 25, 7, 0, tzinfo=timezone.utc), "off-peak", 0.5),
-        # The promo's last second, 2026-10-07 23:59:59 UTC+8.
-        (datetime(2026, 10, 7, 15, 59, 59, tzinfo=timezone.utc),
-         "off-peak", 0.5),
-        # The first peak after the promo, Thursday 2026-10-08 14:00 UTC+8.
-        (datetime(2026, 10, 8, 6, 0, tzinfo=timezone.utc), "peak", 1.0),
-    ]
-    for moment, state, multiplier in cases:
-        status = mod._zai_billing_status(moment)
-        assert status["state"] == state, moment.isoformat()
-        assert status["multiplier"] == multiplier, moment.isoformat()
-
-
-def test_zai_promo_suppresses_peak_in_the_next_transition(tmp):
-    """No peak may be reported inside the all-day off-peak promotion: from
-    inside it - and from the evening before it starts - the next peak is the
-    first after the window, Thursday 2026-10-08 14:00 UTC+8."""
-    del tmp
-    mod = _load()
-    cases = [
-        # Inside the promo on what would be a peak Monday afternoon.
-        (datetime(2026, 9, 28, 7, 0, tzinfo=timezone.utc),
-         "off-peak", 0.5, "2026-10-08T14:00:00+08:00", "9d23h"),
-        # The promo's final second still points past the window.
-        (datetime(2026, 10, 7, 15, 59, 59, tzinfo=timezone.utc),
-         "off-peak", 0.5, "2026-10-08T14:00:00+08:00", "14h00m"),
-        # The evening before the promo: the Friday 14:00 would-be peak is
-        # inside the window, so the next real peak is past its end.
-        (datetime(2026, 9, 24, 10, 0, tzinfo=timezone.utc),
-         "off-peak", 0.5, "2026-10-08T14:00:00+08:00", "13d20h"),
-    ]
-    for moment, state, multiplier, next_at, next_in in cases:
-        status = mod._zai_billing_status(moment)
-        assert status["state"] == state, moment.isoformat()
-        assert status["multiplier"] == multiplier, moment.isoformat()
-        assert status["next_transition"] == {
-            "state": "peak",
-            "at": next_at,
-            "in": next_in,
-        }, moment.isoformat()
 
 
 def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
@@ -764,8 +667,7 @@ def test_zai_query_labels_windows_with_the_campaign_clause(tmp):
     promotions, the label is exactly the bare billing state it always was."""
     mod = _load()
     key_file = os.path.join(tmp, "api-key")
-    with open(key_file, "w", encoding="utf-8") as fh:
-        fh.write("k" * 49 + "\n")
+    Path(key_file).write_text("k" * 49 + "\n", encoding="utf-8")
     label = "off-peak 0.5x · GLM-5.3-Flash 2x active, ends in 8h30m"
     frozen = datetime(2026, 9, 3, 16, 30, tzinfo=timezone.utc)  # 00:30+8
     with _zai_sources(mod, files=(key_file,)), \
@@ -838,8 +740,7 @@ def test_zai_query_reads_the_clock_once_for_billing_and_label(tmp):
     peak_note stamped on every window into different windows."""
     mod = _load()
     key_file = os.path.join(tmp, "api-key")
-    with open(key_file, "w", encoding="utf-8") as fh:
-        fh.write("k" * 49 + "\n")
+    Path(key_file).write_text("k" * 49 + "\n", encoding="utf-8")
     seen = {}
 
     def billing(now=None):

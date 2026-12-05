@@ -9,15 +9,179 @@ it, and checking against it is the point: fetching "the newest release" is
 otherwise a promise about a URL, not about the artifact CI built.
 
 ```sh
-gh release download v1.6.0 --repo Nitjsefnie-Harness-Commons/usage-query
+gh release download v1.11.0 --repo Nitjsefnie-Harness-Commons/usage-query
 sha256sum -c SHA256SUMS
-pip install ./usage_query-1.6.0-py3-none-any.whl
+pip install ./usage_query-1.11.0-py3-none-any.whl
 ```
 
 The `usage-query` command queries all four providers by default, or one with
 `--claude`, `--kimi`, `--codex`, or `--zai`. Use `--json` for machine-readable output;
 `--quiet` suppresses per-account error lines. The command reports its own
 version with `--version`.
+
+With `--json` the output is one object: `usage` holds each provider's reading,
+`errors` each failure, and `unconfigured` each provider a default sweep found
+absent from this machine, as `ProviderNotConfigured: <message>`. A provider is
+absent when its credential file is missing (`~/.claude/.credentials.json`,
+`~/.kimi-code/credentials/kimi-code.json` or `$CODEX_HOME/auth.json`) or, for
+z.ai, when no key is found in any of the places listed below. In a default
+sweep an absent provider goes under `unconfigured`, not `errors`, prints
+nothing in the table, and does not by itself make the command exit nonzero;
+asked for by name with `--claude`, `--kimi`, `--codex` or `--zai`, it is
+reported under `errors` like any other failure. The command exits 2 on an
+unknown or conflicting flag (argparse's usage error), otherwise 1 whenever
+`errors` is non-empty, else 0.
+
+A reading under `usage` served from an old cache carries `_stale_age`, the
+cache's age in seconds, and, when this run tried to refresh it and failed,
+`_stale_error`, that failure as `<ExceptionType>: <message>`; every provider
+does this. The table marks such an account `(cached Ns)` or
+`(cached Ns; refresh failed: <error>)`. Outside a 429 backoff, Claude serves
+its cache with `_stale_age` alone when a pending swap, or Claude Code's
+refresh lock or the accounts lock still held at its wait, stopped the query
+before any request (both below).
+
+Claude reads the live account from `~/.claude/.credentials.json` as usual.
+When `~/.claude/accounts/live` names an installed `*.json` stash in that
+directory, the default query and `--claude` also report every installed Claude
+account. Other files and directories are ignored. A missing or empty accounts
+directory, or a missing or unknown marker, keeps the existing output.
+This command reads the marker; it does not switch accounts or write it.
+
+JSON keeps `usage.claude` and all of `usage`'s provider keys unchanged, and
+adds a top-level `claude_accounts` object. For example:
+
+```json
+{
+  "claude_accounts": {
+    "alpha": {
+      "live": true,
+      "five_hour": {"pct": 0.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": null, "recover_in": null},
+      "weekly": {"pct": 0.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": null, "recover_in": null},
+      "_scoped": [
+        {"label": "7d:Model One", "pct": 0.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": null, "recover_in": null}
+      ]
+    }
+  }
+}
+```
+
+A Claude reading whose payload carries no 5h window (`five_hour` is null and
+no `limits[]` entry has group `session`) omits the `five_hour` key, in
+`usage.claude` and in each account entry, and the table prints no `5h` row for
+it. A null `five_hour` beside a listed session group still reads as an inactive
+0% window.
+
+The live entry reuses `usage.claude`'s window readings when the marker still
+names the account that reading was fetched for. After a switch between the two,
+that reading is filed under no account, and the newly live account is read
+through its stash path and `.<name>.usage-cache`. When the live query itself
+failed, including when the switch landed inside it, the live name gets no entry
+and no `claude:<name>` error; `errors.claude` names the failure. Each account also retains
+the reading's optional `_scoped` list, in the same shape as
+`usage.claude._scoped`; readings without scoped limits omit that key.
+Inactive accounts use
+their stash's token, refreshing stale credentials atomically into that same
+account's current credential file with mode `0600`. Every Claude refresh holds
+`accounts/.lock` (when the accounts directory exists) across re-reading the
+credentials, the token request and the write, so neither a second run nor a
+swap can send a refresh token that is being spent; a run that waited re-reads
+the rotated pair instead. The write follows the `live` marker re-read under that
+lock: `.credentials.json` if the account is live, its stash otherwise. A stash
+that a swap made live meanwhile is refreshed on the live route. A live refresh
+also runs under Claude Code's own refresh lock, taken first and the way Claude
+Code takes it: the directories `~/.claude/.oauth_refresh.lock` and then
+`~/.claude.lock`, each reclaimed once its modification time is over 60 seconds
+old and touched every 5 seconds while held, waiting up to 2 seconds. Under
+that lock it re-reads the credentials and uses a pair Claude Code rotated
+meanwhile instead of refreshing. Every write to `.credentials.json` takes Claude
+Code's credential write lock (`~/.claude/.storage-write.lock`, waiting up to 30
+seconds and reclaimed after 15 seconds), re-reads the file under it, and
+replaces only its `claudeAiOauth` entry, so keys another writer saved
+meanwhile (MCP OAuth tokens, for one) are kept. Like Claude Code's own save,
+it writes only while the `claudeAiOauth` entry exists and its refresh token is
+empty or the one this refresh sent. A newer pair (a `/login` to another
+account, say), a removed entry or a removed file (a `/logout`) is left as it
+is, and the rotated pair is saved to the posting account's stash instead, or
+`write_skipped_newer` is logged when no stash knows the account. The query also
+takes a brief lock to read the account name and credentials together before
+HTTP. Accounts-lock acquisition retries for up to 2 seconds and reclaims a lock
+whose modification time is older than 30 seconds; a held lock's modification
+time is touched every 5 seconds. A timeout on Claude Code's refresh lock or on
+the accounts lock (and only those) stops the query before a refresh grant and
+serves the last cached reading, labelled stale. A storage-write-lock timeout
+comes after the grant, so the rotated pair is still written, without that lock
+but with the same checks, and an account error is recorded.
+An unidentified live account's refreshed pair goes to `.credentials.json`.
+Every Claude refresh attempt appends one line to `accounts/accounts.log` when
+the accounts directory exists, in the switcher's format: UTC time, pid,
+`op=refresh`, the account, `rt=` the first 10 hex digits of the SHA-256 of the
+refresh token sent, `file=` the destination, and `outcome=` `ok rt_new=<that
+fingerprint of the rotated token>`, `write_failed rt_new=<fp>` when the rotated
+pair could not be written (it is lost), `write_skipped_newer rt_new=<fp>` when a
+newer stored pair and no stash left it unsaved, `http <status>`, or `unknown` when the
+request failed without an HTTP status and may have reached the server. No token
+is logged.
+Without an accounts directory, live credential refresh keeps its existing
+behavior.
+
+While `accounts/state.json` has a `pending` key, every Claude account, including
+the live one, uses its last cached reading, even when stale, or reports an
+account error if none exists. No Claude refresh or usage request is made during
+that pending swap. A `state.json` that exists but cannot be read or parsed counts as a pending swap;
+one that is not a JSON object has no `pending` key, and without a `pending` key live
+queries behave normally. `state.json` is switcher metadata and is not an account.
+
+A Claude query re-reads its account (the live marker and `~/.claude.json`'s
+`oauthAccount.accountUuid`, or the stash name) after its token read, before each
+cache write and before it answers. When it changed (a switch or a `/login`, but also the marker, the
+stash it names or that account UUID appearing or disappearing), that query reports no reading
+and raises `the Claude account changed during the reading` (under `errors`);
+a change seen after the token read sends no request and writes no cache, and one
+seen before a later cache write (during the request, say) leaves that write out.
+
+Their readings have separate five-minute caches
+beside the stashes (`.<name>.usage-cache`); the live account keeps its existing
+cache. A failed account is omitted and named under `errors` as
+`claude:<name>`, while the others still report. Text output keeps the live
+`Claude` rows and places each inactive account's `Claude <name>` rows after
+them, in the same columns. Each account's scoped rows follow its `5h` and `7d`
+rows, preserving the reading's scoped-list order. An unreadable directory or marker is reported as
+`errors.claude_accounts`, preserving the live result.
+
+Claude's usage endpoint (`/api/oauth/usage`) shares its rate limit with every
+running Claude Code session and can answer 429 for hours. A 429 records a
+backoff in that account's usage cache file: 300 seconds for the first 429
+since the last successful usage read, doubling with each further one up to
+3600 seconds, or the response's `Retry-After` seconds when longer (still capped
+at 3600). Until it expires this command does not ask the usage endpoint for
+that account. Instead, right after the 429 and on every run during the backoff
+whose cache holds no reading or one older than its five-minute TTL, it sends
+`POST https://api.anthropic.com/v1/messages` with the account's OAuth access
+token, model `claude-haiku-5-5` (`claude_probe.PROBE_MODEL`) and `max_tokens` 1, and
+takes the 5h and 7d windows from the response's
+`anthropic-ratelimit-unified-5h-utilization`, `-5h-reset`,
+`-7d-utilization` and `-7d-reset` headers. A model-scoped limit of the last
+cached payload is read the same way from a second request on its own model, the
+newest one `GET https://api.anthropic.com/v1/models` lists under the scope's
+name, whose response alone carries that window (`-7d_<suffix>-utilization` and
+`-7d_<suffix>-reset`). A row neither request refreshed keeps its last value and
+carries `stale_age`, the seconds since the full reading it came from: in JSON on
+that `five_hour` or `_scoped` entry, in the table as `(cached Ns)` after the
+window label. Each probe is an inference request, so each one is a model call
+on the account. If it fails or carries no 7d
+header, the last cached reading is served with `_stale_error` naming the 429
+(`HTTPError: HTTP Error 429: backing off until <time>` during the backoff), or
+the account reports an error when nothing is cached. The next successful usage
+read clears the backoff.
+
+When `~/.agent-bundle/scripts/openrouter_key.py` exists, every provider selection
+also runs it as `credits --json` with a timeout. Its returned object appears
+under the top-level `openrouter` key, for example
+`{"total_credits": 170.0, "total_usage": 166.6, "balance": 3.36}`; text output
+adds `OpenRouter balance $3.36`. An absent helper adds nothing. A failed helper
+adds one `errors.openrouter` entry and no balance. Account or helper errors
+make the command exit nonzero; `--quiet` suppresses their text error lines.
 
 The z.ai provider resolves its API key the way the bundle's `spawn_zai`
 launchers do — `$ZAI_API_KEY`, then `~/.config/claude-zai/api-key`, then the
@@ -88,6 +252,17 @@ footer hint naming where one is spent (for Codex, the app-server RPC
 credit — it only reports them, and it stays silent entirely when there is
 nothing to spend.
 
+A Codex plan window at 100% is not an exhausted account when it holds a
+**credit balance**: the backend keeps serving from the balance until it runs
+out, the overage limit is reached, or spend control stops it. When the usage
+payload carries a `credits` block, a spent window reads `SPENT (credits
+serving)` instead of `OVER PACE` (or `SPENT` when the credits cannot be used), a
+footer line names the balance and the backend's approximate message counts, and
+JSON carries `usage.codex.credits` with `balance`, `has_credits`, `unlimited`,
+`overage_limit_reached`, `spend_control_reached`, the approximate message
+ranges and `usable`. An account whose payload has no `credits` block prints
+exactly as before.
+
 The importable implementation is `usage_query_lib.query`. It uses only the
 Python standard library and reads the provider credential files used by the
 official clients. Stale Claude, Kimi **and Codex** OAuth tokens are refreshed
@@ -139,11 +314,17 @@ never lower it to turn a build green.
 
 | Workflow | What it does |
 | --- | --- |
-| `tests` | `run_tests.py` across 3 OSes × 3 Pythons, plus a single-run coverage job — the matrix would otherwise report the same coverage number nine times. |
+| `ci gate` | Runs on every pull request, push and manual run, and calls `lint`, `types`, `tests`, `audit`, `codeql` and `actionlint` as reusable workflows. When it can diff a pull request against its base, a push to another branch against its merge base with the default branch, or a default-branch push against its previous tip, a change touching only Markdown (`*.md`), the root `LICENSE` or the root `.gitignore` skips them all, and one touching no workflow file and not `.github/dependabot.yml` skips `actionlint`; a default-branch push whose previous tip it cannot find, a tag push, a manual run, or a diff it cannot read or that lists no paths runs every leg. Its `aggregate` job fails when any leg fails, is cancelled, or is skipped without that classification. |
+| `tests` | `run_tests.py` across 3 OSes × 5 Pythons, plus a single-run coverage job — the matrix would otherwise report the same coverage number fifteen times. |
 | `lint` / `types` | pylint + pycodestyle, and pyright. |
-| `codeql` | Security analysis (Python only — no JS here). Findings go to the Security tab, never the build. Weekly cron on top of push, because a query published today would otherwise only ever run against files touched after it shipped. |
+| `codeql` | Security analysis (Python only — no JS here). Findings go to the Security tab and the workflow is not set to fail on them; on a pull request GitHub's separate *Code scanning results* check does fail by default on an error, critical or high severity finding. Weekly cron on top of push: it re-analyses the default branch even after weeks with no push that touches more than Markdown, `LICENSE` or `.gitignore`, and GitHub's docs say scanning on a schedule informs you about the latest vulnerabilities and errors that GitHub, security researchers and the community discover, even when developers aren't actively maintaining the repository. |
 | `audit` | `pip-audit` over both requirements files, resolving the full transitive tree. **Daily** cron: this answers "is a version we froze months ago still safe", and that answer changes with no commit here to hang it on. |
-| `actionlint` | `actionlint` + `zizmor` over the workflow YAML. A broken workflow does not go red, it silently stops running. |
+| `actionlint` | `actionlint` + `zizmor` over the workflow YAML. A broken workflow does not go red, it silently stops running. The actionlint build is Nitjsefnie-OSC/actionlint's, which accepts the `queue: max` key `claim` sets. |
+| `claim` | `Nitjsefnie-Actions/claim`: `/claim`, `/unclaim` and `/release` comments assign or unassign the commenter on an issue, with per-role claim caps and a 7-day claim expiry. |
+| `pr gate` | `Nitjsefnie-Actions/pr-gate`: checks a non-draft pull request's description against `.github/PULL_REQUEST_TEMPLATE.md` and its assigned issues, and its commits' attribution and Conventional Commits subjects. |
+| `pin test screen` | `Nitjsefnie-Actions/pin-guard`: lists a pull request's test lines that may assert on a pinned dependency version, as review comments. Not a gate. |
+| `comment share` | `Nitjsefnie-Actions/comment-ratchet`: gates each tracked source file's comment share against a 15% target, with per-file records in `.github/comment-share.json` that only tighten. A push to `main` commits the tightened records itself. |
+| `size baseline` | `Nitjsefnie-Actions/size-ratchet`: gates each file's line count against its type's ceiling or its record in `.github/size-baseline.json`, and budgets the `tests/` tree's total; only a `feat` commit may raise that budget. A push to `main` commits the tightened records itself. |
 | `tag` | Watches `usage_query_lib/__init__.py`. When `__version__` changes on `main`, it waits for every other check on that commit and then pushes `v<version>`. |
 | `release` | Fires on that tag: runs every suite, builds the wheel, and publishes `SHA256SUMS` beside it. |
 

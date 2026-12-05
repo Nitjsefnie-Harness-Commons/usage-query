@@ -17,12 +17,9 @@
 # Git will not look inside a directory it has ignored, so each directory below
 # is re-opened before its files are named back.
 #
-# Regenerate after adding files:
-#   python3 <this script's path> <repo>
-#
-# Forgetting to regenerate does not silently drop a file from the release:
-# install.py walks the payload on disk and refuses to install when it finds a
-# file `git ls-files` does not list.
+# Name each new shipped path back by hand, in its directory's block below.
+# `git check-ignore -v <path>` names the rule hiding a file; the README's
+# `.gitignore` paragraph says the same.
 
 *
 
@@ -30,6 +27,7 @@
 # ─── root ───
 !/.gitignore
 !/.pylintrc
+!/CONTRIBUTING.md
 !/LICENSE
 !/README.md
 !/pyproject.toml
@@ -39,15 +37,27 @@
 !/run_tests.py
 !/setup.cfg
 
-# ─── .github/workflows ───
+# ─── .github ───
 !/.github/
 !/.github/workflows/
+!/.github/ISSUE_TEMPLATE/
+/.github/ISSUE_TEMPLATE/*
+!/.github/ISSUE_TEMPLATE/issue.md
+!/.github/PULL_REQUEST_TEMPLATE.md
 !/.github/dependabot.yml
+!/.github/comment-share.json
+!/.github/size-baseline.json
 !/.github/workflows/actionlint.yml
 !/.github/workflows/audit.yml
+!/.github/workflows/ci-gate.yml
+!/.github/workflows/claim.yml
 !/.github/workflows/codeql.yml
+!/.github/workflows/comment-share.yml
 !/.github/workflows/lint.yml
+!/.github/workflows/pin-guard.yml
+!/.github/workflows/pr-gate.yml
 !/.github/workflows/release.yml
+!/.github/workflows/size-baseline.yml
 !/.github/workflows/tag.yml
 !/.github/workflows/tests.yml
 !/.github/workflows/types.yml
@@ -56,12 +66,27 @@
 !/tests/
 !/tests/_util.py
 !/tests/test_banked_resets_display.py
+!/tests/test_cache_store.py
+!/tests/test_claude_absent_five_hour.py
+!/tests/test_claude_backoff.py
+!/tests/test_codex_credits.py
+!/tests/test_claude_accounts.py
+!/tests/test_claude_accounts_lock.py
+!/tests/test_claude_pending_swap.py
+!/tests/test_openrouter_balance.py
+!/tests/test_refresh_coordination.py
+!/tests/test_stale_error.py
 !/tests/test_package_contract.py
 !/tests/test_usage_query_behavior.py
 !/tests/test_usage_query_oauth.py
+!/tests/test_zai_schedule.py
 !/tests/test_zai_weekly_resets.py
 
 # ─── usage_query_lib ───
 !/usage_query_lib/
 !/usage_query_lib/__init__.py
 !/usage_query_lib/query.py
+!/usage_query_lib/cache_store.py
+!/usage_query_lib/claude_probe.py
+!/usage_query_lib/claude_state.py
+!/usage_query_lib/zai_schedule.py

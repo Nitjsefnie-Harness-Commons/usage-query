@@ -13,6 +13,8 @@ Sources (same endpoints/credentials the hook uses):
             header anthropic-beta: oauth-2025-04-20
             5h window  = five_hour.utilization  (+ resets_at)
             weekly     = seven_day.utilization  (+ resets_at)
+            429/backoff: POST /v1/messages (a CLAUDE_PROBE_MODEL call, max_tokens
+            1), windows from anthropic-ratelimit-unified-* headers
   - Kimi:   GET https://api.kimi.com/coding/v1/usages
             bearer = ~/.kimi-code/credentials/kimi-code.json -> access_token
             5h window  = limits[] entry with window.duration==300 MINUTE (used/limit)
@@ -82,7 +84,10 @@ api.anthropic.com/v1/oauth/token (NOT platform.claude.com — that host is
 Cloudflare-WAF-gated and 1010-blocks a bare urllib request) with the SDK
 User-Agent, then atomically persist the rotated set back, exactly as Claude Code
 itself does. The harness reads this file as its source of truth, so a valid fresh
-set keeps it working.
+set keeps it working. Because Claude Code refreshes the same pair, this refresh
+holds Claude Code's own cross-process refresh lock (CLAUDE_CODE_LOCK_STALE) and
+re-reads the file under it, so it never spends a refresh token Claude Code has
+already rotated.
 
 Pace ceiling: alongside each utilization %, the output shows the MAX % you could
 be at right now under a constant, linear burn across the whole window — i.e. the
@@ -111,8 +116,8 @@ Flags:
   --quiet         suppress per-account error lines (still exits non-zero on
                   any requested-account failure)
 
-Exit status: 0 if every requested account was queried successfully; 1 if any
-requested account failed (missing creds, HTTP error, unexpected payload).
+Exit status: 2 on bad flags, 1 if `errors` is non-empty (HTTP error, bad payload, a
+flag-named absent provider), else 0; a default sweep puts absent ones in `unconfigured`.
 
 Cross-platform: stdlib urllib only (no curl). Reset timestamps are rendered in
 the machine's own timezone and labelled "machine-local ... no tz conversion" so
@@ -122,21 +127,25 @@ UTC->local conversion — the same convention as the hook.
 import argparse
 import base64
 import glob
+import hashlib
 import json
 import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
+from . import cache_store, claude_probe, claude_state, zai_schedule
 
-
-__version__ = "1.6.0"
+__version__ = "1.11.0"
 
 CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_CRED = os.path.expanduser("~/.claude/.credentials.json")
@@ -197,9 +206,6 @@ ZAI_TZ = timezone(timedelta(hours=8))  # China: no DST, fixed offset is exact
 ZAI_PEAK_DAYS = (0, 1, 2, 3, 4)  # Monday..Friday, datetime.weekday() (Mon=0)
 ZAI_PEAK_START_MIN = 14 * 60
 ZAI_PEAK_END_MIN = 18 * 60  # end exclusive: 18:00:00 is already off-peak
-ZAI_PEAK_HOURS = "Mon-Fri 14:00-18:00 UTC+8"
-ZAI_OFF_PEAK_HOURS = (
-    "Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun")
 # Time-limited promotions published on the same pricing page as the window
 # above (read 2026-09-22). Frozen history, not config: an expired window
 # stays here because it records what was billed when, and the logic in
@@ -286,15 +292,20 @@ KIMI_EXPIRY_MARGIN = 120
 # treat it as a fixed 7 days; _kimi_window_secs of a real `window` (if upstream
 # ever adds one) takes precedence over this default.
 KIMI_WEEKLY_SECS = 7 * 86400
-# Shared cache files written by usage-monitor.py; reused here to avoid a
-# network round-trip when the hook has already fetched data recently.
-TEMPDIR = tempfile.gettempdir()
-CACHE = os.path.join(TEMPDIR, ".claude_usage_cache.json")
-KIMI_CACHE = os.path.join(TEMPDIR, ".claude_kimi_usage_cache.json")
-CODEX_CACHE = os.path.join(TEMPDIR, ".codex_usage_cache.json")
-ZAI_CACHE = os.path.join(TEMPDIR, ".zai_usage_cache.json")
-ZAI_RESETS_CACHE = os.path.join(TEMPDIR, ".zai_resets_cache.json")
+# This user's own cache files (cache_store): a recent reading answers without
+# a network round-trip, and no other local user can supply or read one.
+CACHE_DIR = os.path.join(os.path.expanduser("~"), ".cache", "usage-query")
+CACHE = os.path.join(CACHE_DIR, ".claude_usage_cache.json")
+KIMI_CACHE = os.path.join(CACHE_DIR, ".claude_kimi_usage_cache.json")
+CODEX_CACHE = os.path.join(CACHE_DIR, ".codex_usage_cache.json")
+ZAI_CACHE = os.path.join(CACHE_DIR, ".zai_usage_cache.json")
+ZAI_RESETS_CACHE = os.path.join(CACHE_DIR, ".zai_resets_cache.json")
+# Earlier versions kept them world-readable in the temp dir; main() removes the user's own.
+LEGACY_CACHES = tuple(os.path.basename(path) for path in (CACHE, KIMI_CACHE, CODEX_CACHE, ZAI_CACHE, ZAI_RESETS_CACHE))
 CACHE_TTL = 30
+# Every Claude account, the live one included: a 30 s TTL under a 60 s status-line
+# refresh fetched the live token every minute until its usage endpoint answered 429.
+CLAUDE_ACCOUNT_CACHE_TTL = 300
 # Codex gets its own, much longer TTL. A status line refreshing every 30 s and a
 # 30 s TTL expire in lockstep, so essentially every refresh missed and paid for a
 # full round trip; and Codex's shortest window is 5 hours, so a percentage that
@@ -386,58 +397,304 @@ def _get(url, headers):
         return json.loads(r.read().decode("utf-8", errors="replace"))
 
 
-def _write_cache(path, data):
-    """Atomically seed the shared box-wide cache (temp + os.replace) on a
-    SUCCESSFUL fetch only — same file the usage-monitor hook reads/writes. Never
-    called with None, so a failed fetch never blanks the cache. This lets a
-    standalone `usage_query.py` run populate its own stale-fallback source instead
-    of depending entirely on the hook having fetched recently."""
+def _write_cache(path, data, account):
+    """Seed the cache on a SUCCESSFUL fetch only. Never called with None, so a
+    failed fetch never blanks the cache, and a later run has a stale fallback."""
+    cache_store.write(path, {"fetched_at": time.time(), "data": data}, account)
+
+
+# After a 429 (cache_store.write_backoff), no process of this user asks that
+# account's usage endpoint again until the backoff in its cache file expires:
+# cache_store.BACKOFF_BASE doubling per consecutive 429, or a longer Retry-After,
+# capped at its BACKOFF_CAP. A success rewrites the file without it.
+def _retry_after(error):
+    value = (getattr(error, "headers", None) or {}).get("Retry-After")
     try:
-        tmp = f"{path}.{os.getpid()}"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"fetched_at": time.time(), "data": data}, f)
-        os.replace(tmp, path)
-    except OSError:
-        pass
-
-
-# Retry the usage GET on a transient 429 (the endpoint is rate-limited under load
-# and usually recovers within a fraction of a second): up to RETRY_ATTEMPTS tries,
-# RETRY_DELAY apart. Non-429 errors are not retried — they re-raise immediately.
-RETRY_ATTEMPTS = 5
-RETRY_DELAY = 0.2
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _get_retry(url, headers):
-    last = None
-    for attempt in range(RETRY_ATTEMPTS):
+    """One GET. A 429 is never retried in-run, so usage_query never stalls its
+    caller; the shared backoff in the account's cache file spaces the next try."""
+    return _get(url, headers)
+
+
+# /api/oauth/usage shares one rate limit with every running Claude Code
+# session, so on a box with many sessions it answers 429 for hours. Every
+# inference response carries the same utilization in its
+# anthropic-ratelimit-unified-* headers; a one-token request reads them.
+def _claude_header_probe(token):
+    return claude_probe.windows(token, CLAUDE_UA, TIMEOUT)
+
+
+def _claude_scoped_probe(token, limits):
+    return claude_probe.scoped(token, limits, CLAUDE_UA, TIMEOUT)
+
+
+def _claude_live_marker(directory):
+    """Read a safe live marker independently of stash existence."""
+    marker = os.path.join(directory, "live")
+    if not os.path.isfile(marker):
+        return None
+    try:
+        with open(marker, encoding="utf-8") as stream:
+            name = stream.read().strip()
+    except (OSError, UnicodeError):
+        return None
+    if name in ("", ".", "..", "state") or "/" in name or "\\" in name:
+        return None
+    return name
+
+
+def _claude_account_name(cred_path):
+    """Resolve an installed account for the credential snapshot."""
+    if os.path.abspath(cred_path) != os.path.abspath(CLAUDE_CRED):
+        return os.path.splitext(os.path.basename(cred_path))[0]
+    directory = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts")
+    name = _claude_live_marker(directory)
+    return name if name and os.path.isfile(os.path.join(directory, name + ".json")) else None
+
+
+def _claude_cache_account(cred_path):
+    if not _claude_is_live(cred_path):
+        return _claude_account_name(cred_path)
+    try:
+        with open(os.path.join(os.path.dirname(os.path.dirname(CLAUDE_CRED)), ".claude.json"), encoding="utf-8") as stream:
+            uuid = json.load(stream)["oauthAccount"]["accountUuid"]
+    except Exception:
+        uuid = None
+    return [_claude_account_name(cred_path), uuid]
+
+
+# Seconds between mtime touches of a lock held across a network call, well
+# inside every stale-reclaim age below (30 s, 60 s), so no contender reclaims a
+# live holder. Claude Code touches its own refresh lock at the same interval.
+LOCK_HEARTBEAT = 5
+# Claude Code's cross-process refresh lock, taken the way its bundled
+# proper-lockfile takes it (read from the 2.1.316 binary): mkdir of
+# `.oauth_refresh.lock` in its config directory, then of the legacy
+# `<realpath of that directory>.lock`; a held legacy lock makes it release the
+# first and retry. A holder touches each directory's mtime every 5 s and a
+# contender reclaims one older than 60 s. After acquiring, Claude Code re-reads
+# the stored credentials and adopts a pair another process rotated in.
+CLAUDE_CODE_LOCK_STALE = 60
+# Read-path waits are short: a held lock means another process is refreshing,
+# and serving the cached reading beats stalling the caller (maintainer,
+# 2026-11-05). The storage write runs only after a token was spent, so it waits
+# longer rather than clobber Claude Code's own credential write.
+CLAUDE_CODE_LOCK_WAIT = 2
+CLAUDE_STORAGE_LOCK_WAIT = 30
+# Claude Code read-modify-writes .credentials.json (OAuth pair and MCP OAuth
+# tokens alike) under `.storage-write.lock` in the same directory, the same
+# proper-lockfile shape with a 15 s stale age (read from the 2.1.316 binary).
+CLAUDE_STORAGE_LOCK_STALE = 15
+
+
+class _LockTimeout(TimeoutError):
+    """A lock still held by someone else at its deadline: nothing was spent."""
+
+
+@contextmanager
+def _lock_heartbeat(*paths):
+    """Keep the mtime of each held lock path fresh until the block exits."""
+    stop = threading.Event()
+
+    def beat():
+        while not stop.wait(LOCK_HEARTBEAT):
+            for path in paths:
+                try:
+                    os.utime(path)
+                except OSError:
+                    pass
+
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+
+
+def _mkdir_lock(path, stale=CLAUDE_CODE_LOCK_STALE):
+    """Create a lock directory, reclaiming a stale one once; False while held."""
+    try:
+        os.mkdir(path)
+        return True
+    except FileExistsError:
+        pass
+    try:
+        if time.time() - os.stat(path).st_mtime <= stale:
+            return False
+        os.rmdir(path)
+    except FileNotFoundError:
+        pass
+    try:
+        os.mkdir(path)
+        return True
+    except FileExistsError:
+        return False
+
+
+@contextmanager
+def _claude_code_refresh_lock():
+    """Hold Claude Code's own refresh lock (see CLAUDE_CODE_LOCK_STALE)."""
+    config = os.path.dirname(CLAUDE_CRED)
+    current = os.path.join(config, ".oauth_refresh.lock")
+    legacy = os.path.realpath(config) + ".lock"
+    deadline = time.monotonic() + CLAUDE_CODE_LOCK_WAIT
+    while True:
+        if _mkdir_lock(current):
+            try:
+                legacy_held = _mkdir_lock(legacy)
+            except OSError:
+                legacy_held = None  # Claude Code proceeds without it as well
+            if legacy_held is not False:
+                break
+            os.rmdir(current)
+        if time.monotonic() >= deadline:
+            raise _LockTimeout(
+                f"Claude Code's refresh lock ({current}) was not acquired within "
+                f"{CLAUDE_CODE_LOCK_WAIT} s: another process is refreshing the live token")
+        time.sleep(0.1)
+    held = [current] + ([legacy] if legacy_held else [])
+    try:
+        with _lock_heartbeat(*held):
+            yield
+    finally:
+        for path in reversed(held):
+            try:
+                os.rmdir(path)
+            except FileNotFoundError:
+                pass
+
+
+@contextmanager
+def _claude_storage_write_lock():
+    """Hold Claude Code's credential-storage write lock (CLAUDE_STORAGE_LOCK_STALE)."""
+    path = os.path.join(os.path.dirname(CLAUDE_CRED), ".storage-write.lock")
+    deadline = time.monotonic() + CLAUDE_STORAGE_LOCK_WAIT
+    while not _mkdir_lock(path, CLAUDE_STORAGE_LOCK_STALE):
+        if time.monotonic() >= deadline:
+            raise _LockTimeout(
+                f"Claude Code's credential write lock ({path}) was not acquired "
+                f"within {CLAUDE_STORAGE_LOCK_WAIT} s")
+        time.sleep(0.1)
+    try:
+        with _lock_heartbeat(path):
+            yield
+    finally:
         try:
-            return _get(url, headers)
-        except urllib.error.HTTPError as e:
-            last = e
-            if e.code == 429 and attempt < RETRY_ATTEMPTS - 1:
-                time.sleep(RETRY_DELAY)
+            os.rmdir(path)
+        except FileNotFoundError:
+            pass
+
+
+def _claude_accounts_lock(directory):
+    """Take the shared accounts lock, reclaiming a stale file once."""
+    return _exclusive_lock(os.path.join(directory, ".lock"), "Claude accounts",
+                           CLAUDE_CODE_LOCK_WAIT)
+
+
+@contextmanager
+def _exclusive_lock(path, what, wait=30):
+    """Take an O_EXCL lock file within `wait` s, reclaiming one older than 30 s once."""
+    deadline = time.monotonic() + wait
+    removed_stale = False
+    while time.monotonic() < deadline:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            break
+        except FileExistsError:
+            try:
+                if not removed_stale and time.time() - os.stat(path).st_mtime > 30:
+                    os.remove(path)
+                    removed_stale = True
+                    continue
+            except FileNotFoundError:
                 continue
-            raise
-    assert last is not None
-    raise last  # unreachable: loop always returns or raises
+            time.sleep(min(0.1, max(0, deadline - time.monotonic())))
+    else:
+        raise _LockTimeout(f"{what} lock was not acquired within {wait} s")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(f"{os.getpid()} {time.time()}\n")
+        yield
+    finally:
+        os.remove(path)
 
 
-def _persist_claude_cred(full, resp):
-    """Atomically write a refreshed Claude token set back into the credential file,
-    preserving the rest of the claudeAiOauth object and 0600 perms. Anthropic
-    ROTATES the refresh_token (single-use — verified 2026-06-11), so the rotated
-    refresh_token MUST be persisted or the next refresh fails; the live harness
-    reads this file as its source of truth, so writing a valid fresh set keeps it
-    working. tempfile + os.replace so a concurrent reader never sees a torn file."""
-    oa = full["claudeAiOauth"]
-    if resp.get("access_token"):
-        oa["accessToken"] = resp["access_token"]
-    if resp.get("refresh_token"):
-        oa["refreshToken"] = resp["refresh_token"]
-    if resp.get("expires_in") is not None:
-        oa["expiresAt"] = int((time.time() + float(resp["expires_in"])) * 1000)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(CLAUDE_CRED),
+class _ClaudeSwapPending(RuntimeError):
+    """A Claude reading is paused while the switcher has pending state."""
+
+
+class _ClaudeSwitched(RuntimeError):
+    """Account changed mid-run."""
+
+
+class _ClaudeReading(dict):
+    def __init__(self, fetched_for, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fetched_for = fetched_for
+
+
+def _claude_credential_snapshot(cred_path):
+    """(credentials, account name, file read), bound under a brief lock."""
+    directory = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts")
+    if not os.path.isdir(directory):
+        with open(cred_path, encoding="utf-8") as stream:
+            return json.load(stream), None, cred_path
+    with _claude_accounts_lock(directory):
+        return _claude_snapshot_locked(directory, cred_path)
+
+
+def _claude_snapshot_locked(directory, cred_path):
+    """The snapshot itself; the caller holds the accounts lock."""
+    if claude_state.swap_pending(os.path.join(directory, "state.json")):
+        raise _ClaudeSwapPending("Claude reading paused while an account swap is pending")
+    account_name = _claude_account_name(cred_path)
+    source = cred_path
+    if os.path.abspath(cred_path) != os.path.abspath(CLAUDE_CRED):
+        with open(os.path.join(directory, "live"), encoding="utf-8") as stream:
+            live = stream.read().strip()
+        if account_name == live:
+            source = CLAUDE_CRED
+    with open(source, encoding="utf-8") as stream:
+        return json.load(stream), account_name, source
+
+
+def _write_live_claude_cred(full, sent):
+    """Write a rotated pair into the live file the way Claude Code 2.1.316
+    saves one: under its storage write lock, re-reading the file and replacing
+    only `claudeAiOauth`, and only while that entry exists and its stored
+    refresh token is "" or the one this rotation consumed. A newer pair, a
+    removed entry or a removed file (a /login or /logout meanwhile) is left as
+    it is. Returns (written, lock timeout or None)."""
+    def write():
+        try:
+            with open(CLAUDE_CRED, encoding="utf-8") as stream:
+                current = json.load(stream)
+        except (OSError, ValueError):
+            return False
+        oauth = current.get("claudeAiOauth") if isinstance(current, dict) else None
+        if not (isinstance(oauth, dict) and oauth.get("refreshToken") in ("", sent)):
+            return False
+        _replace_claude_cred({**current, "claudeAiOauth": full["claudeAiOauth"]}, CLAUDE_CRED)
+        return True
+
+    try:
+        with _claude_storage_write_lock():
+            return write(), None
+    except _LockTimeout as late:
+        # The token is already spent: losing the rotated pair would log every
+        # session out, so it is written without the lock and reported.
+        return write(), late
+
+
+def _replace_claude_cred(full, cred_path):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cred_path),
                                prefix=".credentials.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -446,30 +703,149 @@ def _persist_claude_cred(full, resp):
             os.chmod(tmp, 0o600)
         except OSError:
             pass
-        os.replace(tmp, CLAUDE_CRED)
+        os.replace(tmp, cred_path)
     finally:
         if os.path.exists(tmp):
             try:
                 os.remove(tmp)
             except OSError:
                 pass
+
+
+def _persist_claude_cred(full, resp, cred_path, account_name, sent, errors):
+    """Save every rotation; with an accounts directory the caller holds its
+    lock. `sent` is the refresh token the rotation consumed. A live write that
+    finds a newer pair stored saves ours to the account's stash instead."""
+    oa = full["claudeAiOauth"]
+    if resp.get("access_token"):
+        oa["accessToken"] = resp["access_token"]
+    if resp.get("refresh_token"):
+        oa["refreshToken"] = resp["refresh_token"]
+    if resp.get("expires_in") is not None:
+        oa["expiresAt"] = int((time.time() + float(resp["expires_in"])) * 1000)
+    directory = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts")
+    destination = cred_path
+    if os.path.isdir(directory):
+        live = _claude_live_marker(directory)
+        unidentified_live = live is None and os.path.abspath(cred_path) == os.path.abspath(CLAUDE_CRED)
+        destination = (CLAUDE_CRED if account_name is None or account_name == live or unidentified_live
+                       else os.path.join(directory, account_name + ".json"))
+    rotated = _token_fingerprint(oa["refreshToken"])
+    try:
+        if not _claude_is_live(destination):
+            _replace_claude_cred(full, destination)
+        else:
+            written, late = _write_live_claude_cred(full, sent)
+            if late is not None and errors is not None:
+                errors[f"claude:{account_name}" if account_name else "claude_accounts"] = (
+                    f"{late}; the rotated pair was written without it")
+            if not written:
+                stash = os.path.join(directory, f"{account_name}.json") if account_name else None
+                if not (stash and os.path.isfile(stash)):
+                    _claude_log_refresh(account_name, sent, destination,
+                                        f"write_skipped_newer rt_new={rotated}")
+                    return oa["accessToken"]
+                destination = stash
+                _replace_claude_cred(full, destination)
+    except Exception:
+        # The server rotated the pair but it never reached disk: it is lost.
+        _claude_log_refresh(account_name, sent, destination, f"write_failed rt_new={rotated}")
+        raise
+    _claude_log_refresh(account_name, sent, destination, f"ok rt_new={rotated}")
     return oa["accessToken"]
 
 
-def _claude_access_token():
-    """A usable Claude access token. Uses the stored token if still valid (no
-    network); if it is stale — e.g. after a long idle when the harness hasn't
-    refreshed it — refreshes from the refresh_token against api.anthropic.com AND
-    persists the rotated set back to the credential file (single-use grant — see
-    module docstring), then returns the fresh access token."""
-    with open(CLAUDE_CRED, encoding="utf-8") as f:
-        full = json.load(f)
+def _claude_fresh_access(full):
+    """The stored access token while it is outside the expiry margin, else None."""
     oa = full.get("claudeAiOauth") or {}
     access = oa.get("accessToken") or ""
     expires_at = float(oa.get("expiresAt") or 0) / 1000.0  # stored in ms
-    if access and expires_at - time.time() > CLAUDE_EXPIRY_MARGIN:
+    return access if access and expires_at - time.time() > CLAUDE_EXPIRY_MARGIN else None
+
+
+def _claude_is_live(source):
+    return os.path.abspath(source) == os.path.abspath(CLAUDE_CRED)
+
+
+def _claude_access_token(cred_path, errors):
+    """A usable access token, refreshing a stale pair on the route that owns
+    it: a stash under the accounts lock, the live pair under Claude Code's lock
+    as well. A stash that a swap made live while it waited goes to the live
+    route, whose persistence follows the marker either way."""
+    full, _, source = _claude_credential_snapshot(cred_path)
+    access = _claude_fresh_access(full)
+    if access:
         return access
-    refresh = oa.get("refreshToken")
+    directory = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts")
+    if os.path.isdir(directory) and not _claude_is_live(source):
+        access = _claude_refresh_stash(cred_path, errors)
+        if access is not None:
+            return access
+    return _claude_refresh_live(cred_path, errors)
+
+
+def _claude_refresh_live(cred_path, errors):
+    """Refresh the live pair, the one Claude Code itself refreshes, only under
+    Claude Code's own refresh lock and only if the pair re-read under it is
+    still stale: a pair Claude Code rotated meanwhile is used as-is. The
+    accounts lock is held inside it (that order, always) across the POST and
+    persist, so no swap can hand the token being spent to a stash refresh."""
+    directory = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts")
+    with _claude_code_refresh_lock():
+        if not os.path.isdir(directory):
+            full, account_name, source = _claude_credential_snapshot(cred_path)
+            return (_claude_fresh_access(full)
+                    or _claude_refresh_grant(full, cred_path, account_name, source, errors))
+        with _claude_accounts_lock(directory), _lock_heartbeat(os.path.join(directory, ".lock")):
+            full, account_name, source = _claude_snapshot_locked(directory, cred_path)
+            return (_claude_fresh_access(full)
+                    or _claude_refresh_grant(full, cred_path, account_name, source, errors))
+
+
+def _claude_refresh_stash(cred_path, errors):
+    """Refresh a stash with the accounts lock held across re-read, POST and
+    persist, so a contender that waited re-reads the rotated pair instead of
+    spending the consumed refresh token. None when the pair is now live."""
+    directory = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts")
+    with _claude_accounts_lock(directory), _lock_heartbeat(os.path.join(directory, ".lock")):
+        full, account_name, source = _claude_snapshot_locked(directory, cred_path)
+        access = _claude_fresh_access(full)
+        if access:
+            return access
+        if _claude_is_live(source):
+            return None
+        return _claude_refresh_grant(full, cred_path, account_name, source, errors)
+
+
+def _token_fingerprint(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:10] if token else "none"
+
+
+def _claude_log_refresh(account_name, sent, destination, outcome):
+    """Append one refresh attempt to accounts/accounts.log in claude_accounts.py's
+    line format; tokens appear only as fingerprints. Without an accounts
+    directory the open fails and nothing is logged; a failed log write never
+    fails the refresh."""
+    directory = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts")
+    line = (f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} pid={os.getpid()} "
+            f"op=refresh account={account_name or '?'} rt={_token_fingerprint(sent)} "
+            f"file={destination} outcome={outcome}\n")
+    try:
+        fd = os.open(os.path.join(directory, "accounts.log"),
+                     os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, line.encode("utf-8"))
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def _claude_refresh_grant(full, cred_path, account_name, source, errors):
+    """POST the stored refresh token and persist the rotated pair. Every
+    attempt is logged; one that fails without an HTTP status may still have
+    reached the server and spent the token, so it is logged as unknown."""
+    refresh = (full.get("claudeAiOauth") or {}).get("refreshToken")
     if not refresh:
         raise RuntimeError("Claude access token expired and no refreshToken present")
     body = json.dumps({
@@ -486,6 +862,7 @@ def _claude_access_token():
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             resp = json.loads(r.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as e:
+        _claude_log_refresh(account_name, refresh, source, f"http {e.code}")
         detail = ""
         try:
             detail = e.read().decode("utf-8", "replace")[:200]
@@ -495,46 +872,97 @@ def _claude_access_token():
             f"Claude token refresh failed (HTTP {e.code}). The harness normally "
             "refreshes this token on its own activity — send Claude a message and "
             f"retry, or re-login if it persists. {detail}") from e
-    return _persist_claude_cred(full, resp)
-
-
-def query_claude():
-    """{'five_hour': {...}, 'weekly': {...}, '_stale_age': int?} normalized, or
-    raises. A fresh cache is used as-is; otherwise we fetch live (retrying a
-    transient 429). If the live fetch still fails, we fall back to the last cached
-    payload however stale, tagged with '_stale_age' (seconds) so the caller can
-    label it — better a known-old number than an error."""
-    _require_configured("Claude", CLAUDE_CRED)
-    now = time.time()
-    data, stale = None, None
-    try:
-        with open(CACHE, encoding="utf-8") as f:
-            c = json.load(f)
-        cdata = c.get("data")
-        cage = now - float(c.get("fetched_at") or 0)
-        if cdata is not None:
-            if cage < CACHE_TTL:
-                data = cdata
-            else:
-                stale = (cdata, int(cage))
     except Exception:
-        pass
-    age = 0
-    if data is None:
-        token = _claude_access_token()
+        _claude_log_refresh(account_name, refresh, source, "unknown")
+        raise
+    return _persist_claude_cred(full, resp, cred_path, account_name, refresh, errors)
+
+
+def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE_TTL, errors=None):
+    """{'five_hour': {...}, 'weekly': {...}, '_stale_age': int?,
+    '_stale_error': str?} normalized, or raises. A fresh cache answers as-is; in
+    a cache-file 429 backoff _claude_header_probe reads the windows; else one
+    live fetch, whose 429 starts it and runs the probe. Failing those, the
+    last cache answers however stale, with '_stale_age' (s) and
+    '_stale_error' ('<ExceptionType>: <message>', as in `errors`). Outside a
+    backoff, a pending swap, or Claude Code's refresh lock or the accounts lock
+    held past CLAUDE_CODE_LOCK_WAIT (2 s), serves the cache with '_stale_age'
+    only (no fetch ran), or raises without one. A storage write
+    lock timeout comes after the grant and is written through
+    (_write_live_claude_cred). Raises, reporting nothing, if the account
+    changed by the token read (no request sent), a cache write (none made) or the end."""
+    cred_path = cred_path or CLAUDE_CRED
+    cache_path = cache_path or CACHE
+    _require_configured("Claude", cred_path)
+    now, account = time.time(), _claude_cache_account(cred_path)
+
+    def same(value=None):
+        if _claude_cache_account(cred_path) != account:
+            raise _ClaudeSwitched("the Claude account changed during the reading")
+        return value
+    c, data, stale = cache_store.read(cache_path, cache_ttl, account)
+    age, stale_error = 0, None
+    until = (c.get("backoff") or {}).get("until")
+    # Capped: an `until` farther than BACKOFF_CAP, or not finite, would hold fetches off for good.
+    if data is None and isinstance(until, (int, float)) and now < until <= now + cache_store.BACKOFF_CAP:
+        note = ("HTTPError: HTTP Error 429: backing off until "
+                + time.strftime("%H:%M:%S", time.localtime(until)))
         try:
-            data = _get_retry(CLAUDE_URL, {
-                "Authorization": f"Bearer {token}",
-                "anthropic-beta": "oauth-2025-04-20",
-            })
-            _write_cache(CACHE, data)
-        except Exception:
+            token = same(_claude_access_token(cred_path, errors))
+            data = cache_store.write_probed(
+                cache_path, c, _claude_header_probe(token), same(account),
+                _claude_scoped_probe(token, (c.get("data") or {}).get("limits")))
+        except _ClaudeSwitched:
+            raise
+        except Exception as exc:
+            if stale is None:
+                raise RuntimeError(note) from exc
+            (data, age), stale_error = stale, note
+    if data is None:
+        try:
+            token = same(_claude_access_token(cred_path, errors))
+        except (_ClaudeSwapPending, _LockTimeout):
+            # A pending swap, or Claude Code's refresh lock or the accounts
+            # lock still held at its deadline: no refresh this run, serve the cache.
             if stale is None:
                 raise
             data, age = stale
-    out = {}
+        else:
+            try:
+                data = _get_retry(CLAUDE_URL, {
+                    "Authorization": f"Bearer {token}",
+                    "anthropic-beta": "oauth-2025-04-20",
+                })
+                _write_cache(cache_path, data, same(account))
+            except Exception as e:
+                if getattr(e, "code", None) == 429 and isinstance(e, urllib.error.HTTPError):
+                    cache_store.write_backoff(cache_path, c, same(account), _retry_after(e))
+                    try:
+                        backed = cache_store.read(cache_path, cache_ttl, account)[0]
+                        data = cache_store.write_probed(
+                            cache_path, backed, _claude_header_probe(token), same(account),
+                            _claude_scoped_probe(token, (backed.get("data") or {}).get("limits")))
+                    except _ClaudeSwitched:
+                        raise
+                    except Exception:
+                        data = None
+                if data is None:
+                    if stale is None:
+                        raise
+                    data, age = stale
+                    stale_error = f"{type(e).__name__}: {e}"
+    same()
+    out = _ClaudeReading(account)
+    session_listed = any(str(it.get("group") or "") == "session"
+                         for it in (data.get("limits") or []))
     for key, src in (("five_hour", "five_hour"), ("weekly", "seven_day")):
-        block = data[src]
+        if key == "five_hour" and data.get(src) is None and not session_listed:
+            # Neither source names a session window: the plan has no 5h
+            # limit, so the key stays absent rather than reading as 0%.
+            continue
+        # The API returns a window as null when the account has no usage in it
+        # (seen for five_hour on an idle account); read that as 0% and inactive.
+        block = data[src] or {"utilization": 0, "resets_at": None}
         at, dur = _reset_info(block["resets_at"])
         out[key] = {"pct": float(block["utilization"]),
                     "resets_at": at, "resets_in": dur,
@@ -543,6 +971,8 @@ def query_claude():
                     "recover_in": _recover_dur(block["resets_at"],
                                                CLAUDE_WINDOW_SECS.get(key),
                                                float(block["utilization"]))}
+        if block.get("_full_at"):
+            out[key]["stale_age"] = int(now - block["_full_at"])
     # Model- or surface-SCOPED caps live ONLY in the limits[] array — the flat
     # five_hour/seven_day utilization fields above never carry them, and the
     # per-model seven_day_opus/seven_day_sonnet keys are null. A scoped weekly
@@ -570,11 +1000,62 @@ def query_claude():
                        "recover_in": _recover_dur(it.get("resets_at"),
                                                   group_secs.get(group),
                                                   float(it.get("percent") or 0))})
+        if it.get("_full_at"):
+            scoped[-1]["stale_age"] = int(now - it["_full_at"])
     if scoped:
         out["_scoped"] = scoped
     if age:
         out["_stale_age"] = age
+    if stale_error:
+        out["_stale_error"] = stale_error
     return out
+
+
+def query_claude_accounts(live_result, errors):
+    """Read installed stashes only when the live marker names a stash."""
+    directory = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts")
+    if not os.path.isdir(directory):
+        return None
+    stashes = {os.path.splitext(name)[0]: os.path.join(directory, name)
+               for name in sorted(os.listdir(directory))
+               if name != "state.json" and name.endswith(".json")
+               and os.path.isfile(os.path.join(directory, name))}
+    if not stashes:
+        return None
+    try:
+        with open(os.path.join(directory, "live"), encoding="utf-8") as f:
+            live = f.read().strip()
+    except FileNotFoundError:
+        return None
+    if live not in stashes:
+        return None
+    accounts = {}
+    for name, path in stashes.items():
+        try:
+            reading = live_result if name == live and (live_result is None or live_result.fetched_for[0] == live) else query_claude(
+                path, os.path.join(directory, f".{name}.usage-cache"),
+                CLAUDE_ACCOUNT_CACHE_TTL, errors=errors)
+            if reading is not None:
+                accounts[name] = {"live": name == live}
+                accounts[name].update((key, reading[key]) for key in
+                                      ("five_hour", "weekly", "_scoped")
+                                      if key in reading)
+        except Exception as e:
+            errors[f"claude:{name}"] = f"{type(e).__name__}: {e}"
+    return accounts
+
+
+def query_openrouter():
+    """Read the optional installed helper's credits object with a timeout."""
+    script = os.path.expanduser("~/.agent-bundle/scripts/openrouter_key.py")
+    if not os.path.isfile(script):
+        return None
+    result = subprocess.run([sys.executable, script, "credits", "--json"],
+                            capture_output=True, text=True, timeout=TIMEOUT, check=True)
+    credit_info = json.loads(result.stdout)
+    if not isinstance(credit_info, dict) or not isinstance(credit_info.get("balance"), (int, float)):
+        raise ValueError("OpenRouter helper returned no numeric balance")
+    return credit_info
 
 
 def _kimi_client_id():
@@ -646,12 +1127,27 @@ def _kimi_access_token():
     valid (no network); otherwise refreshes from the refresh_token AND persists
     the rotated tokens back to the credential file (single-use grant — see module
     docstring), then returns the fresh access token."""
-    with open(KIMI_CRED, encoding="utf-8") as f:
-        cred = json.load(f)
-    access = cred.get("access_token") or ""
-    expires_at = float(cred.get("expires_at") or 0)
-    if access and expires_at - time.time() > KIMI_EXPIRY_MARGIN:
+    def read():
+        with open(KIMI_CRED, encoding="utf-8") as f:
+            cred = json.load(f)
+        access = cred.get("access_token") or ""
+        expires_at = float(cred.get("expires_at") or 0)
+        live = access and expires_at - time.time() > KIMI_EXPIRY_MARGIN
+        return cred, access if live else None
+
+    cred, access = read()
+    if access:
         return access
+    # usage-query's own contenders serialize here and re-read, so a loser
+    # reuses the winner's rotated pair instead of spending the consumed one.
+    lock = KIMI_CRED + ".usage-query.lock"
+    with _exclusive_lock(lock, "Kimi refresh"), _lock_heartbeat(lock):
+        cred, access = read()
+        return access or _kimi_refresh(cred)
+
+
+def _kimi_refresh(cred):
+    """Run the Kimi refresh grant and persist the rotated pair."""
     refresh = cred.get("refresh_token")
     if not refresh:
         raise RuntimeError("Kimi access token expired and no refresh_token present")
@@ -710,39 +1206,30 @@ def _kimi_pct(block):
 
 
 def query_kimi():
-    """{'five_hour': {...}, 'weekly': {...}, '_stale_age': int?} normalized, or
+    """{'five_hour': {...}, 'weekly': {...}, '_stale_age': int?,
+    '_stale_error': str?} normalized, or
     raises.
 
     5h window = limits[] entry whose window is 300 MINUTE (falls back to the
     first limit); weekly = the top-level `usage` block. Percentages are
     used/limit*100, the same 'how full' utilization sense as the Claude side.
     On a failed live fetch we fall back to the last cached payload (however
-    stale), tagged with '_stale_age' seconds — same as the Claude side."""
+    stale), tagged with '_stale_age' seconds and '_stale_error' — same as the
+    Claude side."""
     _require_configured("Kimi", KIMI_CRED)
-    now = time.time()
-    data, stale = None, None
-    try:
-        with open(KIMI_CACHE, encoding="utf-8") as f:
-            c = json.load(f)
-        cdata = c.get("data")
-        cage = now - float(c.get("fetched_at") or 0)
-        if cdata is not None:
-            if cage < CACHE_TTL:
-                data = cdata
-            else:
-                stale = (cdata, int(cage))
-    except Exception:
-        pass
-    age = 0
+    # kimi-cli stores no account id
+    _, data, stale = cache_store.read(KIMI_CACHE, CACHE_TTL, None)
+    age, stale_error = 0, None
     if data is None:
         token = _kimi_access_token()
         try:
             data = _get(KIMI_URL, {"Authorization": f"Bearer {token}"})
-            _write_cache(KIMI_CACHE, data)
-        except Exception:
+            _write_cache(KIMI_CACHE, data, None)
+        except Exception as e:
             if stale is None:
                 raise
             data, age = stale
+            stale_error = f"{type(e).__name__}: {e}"
 
     limits = data.get("limits") or []
     five = None
@@ -772,6 +1259,8 @@ def query_kimi():
                                                 _kimi_pct(wk))}
     if age:
         out["_stale_age"] = age
+    if stale_error:
+        out["_stale_error"] = stale_error
     return out
 
 
@@ -931,12 +1420,12 @@ def _zai_billing_status(now=None):
     window constants at the top of this module encode IS the source of truth,
     and they carry the provenance needed to re-verify it when the policy
     moves. `now` is a UTC datetime by convention; the real clock is the default.
-    End-exclusive means 18:00:00 itself is off-peak and the next peak begins on
-    the next weekday. The all-day off-peak promotion suppresses peak entirely
-    while it runs - including in the next-transition scan, which must never
-    report a would-be peak the promotion bills at 0.5x - and reports itself in
-    the `promotion` entry (present year-round, `active` or not) so the notes
-    can say when it is in force and when it ends.
+    End-exclusive means the end minute is off-peak and the next peak
+    begins on the next peak day. The all-day off-peak promotion suppresses peak
+    entirely while it runs - including in the next-transition scan, which must
+    never report a would-be peak the promotion bills at 0.5x - and reports
+    itself in the `promotion` entry (present year-round, `active` or not) so the
+    notes can say when it is in force and when it ends.
     """
     moment = (now or datetime.now(timezone.utc)).astimezone(ZAI_TZ)
     promo = ZAI_OFFPEAK_PROMO_START <= moment < ZAI_OFFPEAK_PROMO_END
@@ -944,11 +1433,12 @@ def _zai_billing_status(now=None):
             and moment.weekday() in ZAI_PEAK_DAYS
             and ZAI_PEAK_START_MIN <= moment.hour * 60 + moment.minute
             < ZAI_PEAK_END_MIN)
+    midnight = moment.replace(hour=0, minute=0, second=0, microsecond=0)
     if peak:
-        transition = moment.replace(hour=18, minute=0, second=0, microsecond=0)
+        transition = midnight + timedelta(minutes=ZAI_PEAK_END_MIN)
         next_state = "off-peak"
     else:
-        transition = moment.replace(hour=14, minute=0, second=0, microsecond=0)
+        transition = midnight + timedelta(minutes=ZAI_PEAK_START_MIN)
         if (moment.weekday() not in ZAI_PEAK_DAYS
                 or transition <= moment):
             transition += timedelta(days=1)
@@ -964,8 +1454,7 @@ def _zai_billing_status(now=None):
     return {
         "state": "peak" if peak else "off-peak",
         "multiplier": 1.0 if peak else 0.5,
-        "peak_hours": ZAI_PEAK_HOURS,
-        "off_peak_hours": ZAI_OFF_PEAK_HOURS,
+        **zai_schedule.hours(ZAI_PEAK_DAYS, ZAI_PEAK_START_MIN, ZAI_PEAK_END_MIN, ZAI_TZ),
         "next_transition": {
             "state": next_state,
             "at": transition.isoformat(timespec="seconds"),
@@ -1001,7 +1490,7 @@ def _zai_billing_note(status):
         f"z.ai billing: {status['state']} {status['multiplier']:g}x now; "
         f"peak {status['peak_hours']}; off-peak {status['off_peak_hours']}; "
         f"next {transition['state']} starts "
-        f"{at.strftime('%Y-%m-%d %H:%M')} UTC+8 (in {transition['in']})"
+        f"{zai_schedule.zone_time(at, ZAI_TZ)} (in {transition['in']})"
     )
     # A status dict from before the promotions existed (or a caller-built
     # one) simply carries no clause: .get, not [], keeps the old shape
@@ -1009,7 +1498,7 @@ def _zai_billing_note(status):
     promotion = status.get("promotion") or {}
     if promotion.get("active"):
         note += (f"; {ZAI_OFFPEAK_PROMO_NAME} until "
-                 f"{ZAI_OFFPEAK_PROMO_END.strftime('%Y-%m-%d %H:%M')} UTC+8")
+                 f"{zai_schedule.zone_time(ZAI_OFFPEAK_PROMO_END, ZAI_TZ)}")
     clause = _zai_campaign_clause(status.get("campaign") or {})
     if clause:
         note += f"; {clause}"
@@ -1055,36 +1544,30 @@ def _normalize_zai(envelope, peak_note):
     return out
 
 
-def _cached_fetch(path, fetch, live=True):
-    """(payload, stale_age) through a box-wide cache file: a payload younger
-    than CACHE_TTL answers without a fetch; otherwise `fetch()` runs (only when
-    `live`) and its result is cached; if it raises - or `live` is False - the
-    last cached payload answers however stale, with its age in seconds (0 when
-    fresh). Raises the fetch's error, or LookupError when not `live`, if there
-    is nothing cached at all."""
-    now = time.time()
-    stale = None
-    try:
-        with open(path, encoding="utf-8") as f:
-            c = json.load(f)
-        cdata = c.get("data")
-        cage = now - float(c.get("fetched_at") or 0)
-        if cdata is not None:
-            if cage < CACHE_TTL:
-                return cdata, 0
-            stale = (cdata, int(cage))
-    except Exception:
-        pass
-    try:
-        if not live:
+def _cached_fetch(path, fetch, account, live=True):
+    """(payload, stale_age, stale_error) through a cache file: a
+    payload younger than CACHE_TTL answers without a fetch; otherwise `fetch()`
+    runs (only when `live`) and its result is cached; if it raises - or `live`
+    is False - the last cached payload answers however stale, with its age in
+    seconds (0 when fresh). `stale_error` is the fetch's failure as
+    '<ExceptionType>: <message>', the form `errors` uses; None unless a fetch
+    ran and raised. Raises the fetch's error, or LookupError when not `live`,
+    if there is nothing cached at all."""
+    _, fresh, stale = cache_store.read(path, CACHE_TTL, account)
+    if fresh is not None:
+        return fresh, 0, None
+    if not live:
+        if stale is None:
             raise LookupError(f"no cached payload in {path}")
+        return (*stale, None)
+    try:
         data = fetch()
-        _write_cache(path, data)
-        return data, 0
-    except Exception:
+        _write_cache(path, data, account)
+        return data, 0, None
+    except Exception as e:
         if stale is None:
             raise
-        return stale
+        return (*stale, f"{type(e).__name__}: {e}")
 
 
 def _zai_headers(key):
@@ -1150,7 +1633,7 @@ def _zai_weekly_resets(key, live=True):
         return envelope
 
     try:
-        envelope, age = _cached_fetch(ZAI_RESETS_CACHE, fetch, live)
+        envelope, age, _ = _cached_fetch(ZAI_RESETS_CACHE, fetch, _token_fingerprint(key), live)
         block = _normalize_zai_weekly_resets(envelope)
     except Exception:
         return None
@@ -1209,15 +1692,15 @@ def _zai_banked_row_note(res):
 def query_zai():
     """{'five_hour': {...}, 'weekly': {...}, '_scoped': [...], '_plan_type': str,
     '_billing': {...}, '_weekly_resets': {...}?, 'banked_resets': {...}?,
-    '_stale_age': int?}
+    '_stale_age': int?, '_stale_error': str?}
     normalized, or raises.
 
     `limits[]` entries carry the window in unit/number, the allowance in
     `usage` (a confusing name - `currentValue` is what was consumed), and
     `percentage` used, with `nextResetTime` in epoch milliseconds. Fresh cache
     wins; on a failed live fetch the last cached payload is used however
-    stale, tagged with '_stale_age' - same as every other provider here.
-    '_weekly_resets' is absent when the reset list could not be read."""
+    stale, tagged with '_stale_age' and '_stale_error' - same as every other
+    provider here. '_weekly_resets' is absent when the reset list could not be read."""
     key = _zai_cred()
     fetched_live = []
 
@@ -1227,7 +1710,7 @@ def query_zai():
         fetched_live.append(True)
         return envelope
 
-    data, age = _cached_fetch(ZAI_CACHE, fetch)
+    data, age, stale_error = _cached_fetch(ZAI_CACHE, fetch, _token_fingerprint(key))
     # One clock read feeds both: fetched separately, an instant straddling a
     # window boundary would put the _billing entry and the peak_note stamped
     # on every window into different windows.
@@ -1251,6 +1734,8 @@ def query_zai():
             out["banked_resets"] = banked
     if age:
         out["_stale_age"] = age
+    if stale_error:
+        out["_stale_error"] = stale_error
     return out
 
 
@@ -1343,7 +1828,22 @@ def _persist_codex_cred(full, resp):
 
 def _codex_refresh(full):
     """Run codex's refresh grant and persist the rotated set; returns the fresh
-    access token."""
+    access token. usage-query's own contenders serialize on a lock beside
+    auth.json and re-read it: an access token another one rotated in since
+    `full` was read is used instead of spending the consumed refresh token."""
+    lock = CODEX_AUTH + ".usage-query.lock"
+    with _exclusive_lock(lock, "Codex refresh"), _lock_heartbeat(lock):
+        sent = (full.get("tokens") or {}).get("access_token")
+        full = _codex_auth()
+        access = (full.get("tokens") or {}).get("access_token")
+        exp = _jwt_expiry(access or "")
+        if access and access != sent and (
+                exp is None or exp - time.time() > CODEX_EXPIRY_MARGIN):
+            return access
+        return _codex_refresh_locked(full)
+
+
+def _codex_refresh_locked(full):
     refresh = (full.get("tokens") or {}).get("refresh_token")
     if not refresh:
         raise RuntimeError(
@@ -1411,9 +1911,9 @@ def _codex_window_from_payload(window):
 
 def _codex_snapshot(limit_id, limit_name, rate_limit, plan_type):
     """One bucket in the app-server's RateLimitSnapshot shape, limited to the
-    fields _normalize_codex reads. The unread halves of that struct (credits,
-    individualLimit, spendControlReached, rateLimitReachedType) are deliberately
-    not synthesised: nothing here consumes them."""
+    fields _normalize_codex reads. The account-level halves of that struct
+    (credits, spend control) are carried once, beside the snapshots, by
+    _codex_rpc_shape; individualLimit and rateLimitReachedType stay unread."""
     rate_limit = rate_limit if isinstance(rate_limit, dict) else {}
     return {
         "limitId": limit_id,
@@ -1431,7 +1931,7 @@ def _codex_rpc_shape(payload):
     Mirrors codex-rs backend-client rate_limit_snapshots_from_payload: one
     snapshot under limit_id "codex" built from `rate_limit`, then one per
     `additional_rate_limits` entry keyed by its metered_feature and labelled with
-    its limit_name. Keeping the RPC shape is what lets the shared cache file, the
+    its limit_name. Keeping the RPC shape is what lets the cache file, the
     normalizer and every downstream consumer stay exactly as they were.
     """
     plan = payload.get("plan_type")
@@ -1446,6 +1946,20 @@ def _codex_rpc_shape(payload):
         by_id[limit_id] = _codex_snapshot(limit_id, extra.get("limit_name"),
                                           extra.get("rate_limit"), plan)
     out = {"rateLimits": default, "rateLimitsByLimitId": by_id}
+    credit_block = payload.get("credits")
+    if isinstance(credit_block, dict):
+        out["credits"] = {
+            "hasCredits": bool(credit_block.get("has_credits")),
+            "unlimited": bool(credit_block.get("unlimited")),
+            "overageLimitReached": bool(
+                credit_block.get("overage_limit_reached")),
+            "balance": credit_block.get("balance"),
+            "approxLocalMessages": credit_block.get("approx_local_messages"),
+            "approxCloudMessages": credit_block.get("approx_cloud_messages"),
+        }
+    spend = payload.get("spend_control")
+    if isinstance(spend, dict):
+        out["spendControlReached"] = bool(spend.get("reached"))
     reset_credits = payload.get("rate_limit_reset_credits")
     if isinstance(reset_credits, dict):
         out["rateLimitResetCredits"] = {
@@ -1621,9 +2135,75 @@ def _normalize_codex(data):
             tuple(k for k in ("five_hour", "weekly") if k in out))
         if banked:
             out["banked_resets"] = banked
+    credit_info = _codex_credits(data)
+    if credit_info:
+        out["credits"] = credit_info
     if not any(key in out for key in ("five_hour", "weekly", "_scoped")):
         raise RuntimeError("Codex rate-limit response contained no windows")
     return out
+
+
+def _codex_credits(data):
+    """The account's credit balance, or None when the payload carries none.
+
+    A spent plan window is not an exhausted lane: the backend keeps serving
+    from the credit balance until the balance, the overage limit or the spend
+    control runs out. `usable` is that conjunction, so a reader can tell a
+    window at 100% that still answers from one that does not."""
+    block = data.get("credits")
+    if not isinstance(block, dict):
+        return None
+    raw_balance = block.get("balance")
+    try:
+        balance = None if raw_balance is None else float(raw_balance)
+    except (TypeError, ValueError):
+        balance = None
+    spend_reached = bool(data.get("spendControlReached"))
+    has = bool(block.get("hasCredits"))
+    unlimited = bool(block.get("unlimited"))
+    overage = bool(block.get("overageLimitReached"))
+    return {
+        "has_credits": has,
+        "unlimited": unlimited,
+        "overage_limit_reached": overage,
+        "spend_control_reached": spend_reached,
+        "balance": balance,
+        "approx_local_messages": block.get("approxLocalMessages"),
+        "approx_cloud_messages": block.get("approxCloudMessages"),
+        "usable": (has or unlimited) and not overage and not spend_reached,
+    }
+
+
+def _span(pair):
+    """`[lo, hi]` as `lo-hi`, or None when the backend gave no pair."""
+    if isinstance(pair, list) and len(pair) == 2:
+        return f"{pair[0]}-{pair[1]}"
+    return None
+
+
+def _codex_credits_note(info):
+    """The footer line naming the credit balance and whether it serves."""
+    parts = []
+    if info.get("unlimited"):
+        parts.append("unlimited")
+    elif info.get("balance") is not None:
+        parts.append(f"balance {info['balance']:.0f}")
+    local = _span(info.get("approx_local_messages"))
+    cloud = _span(info.get("approx_cloud_messages"))
+    approx = " / ".join(x for x in (local and f"~{local} local",
+                                    cloud and f"~{cloud} cloud") if x)
+    head = " ".join(parts) + (f" ({approx} messages)" if approx else "")
+    if info.get("usable"):
+        tail = "usable past a spent window"
+    else:
+        why = [why for flag, why in (
+            (not (info.get("has_credits") or info.get("unlimited")),
+             "no credits"),
+            (info.get("overage_limit_reached"), "overage limit reached"),
+            (info.get("spend_control_reached"), "spend control reached"))
+            if flag]
+        tail = "not usable: " + ", ".join(why)
+    return f"Codex credits: {head}; {tail}" if head else f"Codex credits: {tail}"
 
 
 def _codex_reset_credits(block):
@@ -1697,33 +2277,34 @@ def _banked_spend_note(name, route):
 
 
 def query_codex():
-    """Normalized Codex quota windows, with fresh-cache and stale fallback."""
-    now = time.time()
-    data, stale = None, None
+    """Normalized Codex quota windows, with fresh-cache and stale fallback.
+
+    A failed live fetch serves the last cached payload however stale, tagged
+    with '_stale_age' (seconds) and '_stale_error' (the failure, as
+    '<ExceptionType>: <message>', the form `errors` uses); raises if none.
+    A machine with no Codex credentials raises ProviderNotConfigured before
+    the cache is read, so a removed install's leftover cache never reports."""
+    _require_configured("Codex", CODEX_AUTH)
     try:
-        with open(CODEX_CACHE, encoding="utf-8") as f:
-            cached = json.load(f)
-        cached_data = cached.get("data")
-        age = now - float(cached.get("fetched_at") or 0)
-        if cached_data is not None:
-            if age < CODEX_CACHE_TTL:
-                data = cached_data
-            else:
-                stale = (cached_data, int(age))
+        account = _codex_auth()["tokens"]["account_id"]
     except Exception:
-        pass
-    stale_age = 0
+        account = None
+    _, data, stale = cache_store.read(CODEX_CACHE, CODEX_CACHE_TTL, account)
+    stale_age, stale_error = 0, None
     if data is None:
         try:
             data = _codex_rate_limits()
-            _write_cache(CODEX_CACHE, data)
-        except Exception:
+            _write_cache(CODEX_CACHE, data, account)
+        except Exception as e:
             if stale is None:
                 raise
             data, stale_age = stale
+            stale_error = f"{type(e).__name__}: {e}"
     out = _normalize_codex(data)
     if stale_age:
         out["_stale_age"] = stale_age
+    if stale_error:
+        out["_stale_error"] = stale_error
     return out
 
 
@@ -1737,11 +2318,14 @@ def _table_rows(account, res):
     model/surface-SCOPED cap the payload carries (Claude's _scoped list). Each
     row: pct, pace ceiling (or — when the window length is unknown), the OVER
     PACE flag, reset timestamp (tz note moved to a shared footnote) and
-    time-to-reset, plus the cached-age marker on the account name. Window
+    time-to-reset, plus the cached-age marker on the account name (with
+    `; refresh failed: <error>` after the age when a live fetch raised). Window
     labels are duration-style throughout (5h, 7d, and e.g. 7d:Fable for a
     scoped weekly) so they read consistently."""
     stale = res.get("_stale_age")
-    name = account + (f" (cached {stale}s)" if stale else "")
+    failed = res.get("_stale_error")
+    detail = f"cached {stale}s" + (f"; refresh failed: {failed}" if failed else "")
+    name = account + (f" ({detail})" if stale else "")
     # The banked-resets annotation is one shape for every provider; only its
     # placement differs. z.ai's weekly reset restores the weekly window, so it
     # rides the 7d row; a Codex Full reset restores every window, so it rides
@@ -1751,6 +2335,8 @@ def _table_rows(account, res):
     # would push every other row's OVER PACE out to the note's width.
     weekly_note = _zai_banked_row_note(res)
     first_note = _codex_banked_row_note(res)
+    credit_info = (res.get("credits")
+                   if isinstance(res.get("credits"), dict) else None)
     rows = []
     for label, key in (("5h", "five_hour"), ("7d", "weekly")):
         w = res.get(key)
@@ -1758,10 +2344,17 @@ def _table_rows(account, res):
             continue
         if w.get("peak_note"):
             label += f" ({w['peak_note']})"
+        if w.get("stale_age"):
+            label += f" (cached {w['stale_age']}s)"
         pace = w.get("pace_pct")
         rec = w.get("recover_in")
         flag = ("OVER PACE" + (f" (on pace in {rec})" if rec else "")
                 if pace is not None and w["pct"] > pace + 0.5 else "")
+        # A spent window on an account that reports credits says which way it
+        # went: still served from the balance, or actually stopped.
+        if credit_info is not None and w["pct"] >= 100:
+            flag = ("SPENT (credits serving)" if credit_info["usable"]
+                    else "SPENT")
         note = weekly_note if key == "weekly" else None
         if note is None and first_note is not None:
             note, first_note = first_note, None
@@ -1773,6 +2366,8 @@ def _table_rows(account, res):
     for sc in res.get("_scoped") or []:
         label = sc["label"] + (f" ({sc['peak_note']})"
                                if sc.get("peak_note") else "")
+        if sc.get("stale_age"):
+            label += f" (cached {sc['stale_age']}s)"
         pace = sc.get("pace_pct")
         rec = sc.get("recover_in")
         flag = ("OVER PACE" + (f" (on pace in {rec})" if rec else "")
@@ -1827,6 +2422,7 @@ def main(argv=None):
     ap.add_argument("--quiet", action="store_true",
                     help="suppress per-account error lines")
     args = ap.parse_args(argv)
+    cache_store.retire(os.path.join(tempfile.gettempdir(), name) for name in LEGACY_CACHES)
 
     want_claude = not (args.kimi or args.codex or args.zai)
     want_kimi = not (args.claude or args.codex or args.zai)
@@ -1839,7 +2435,7 @@ def main(argv=None):
     asked_by_name = args.claude or args.kimi or args.codex or args.zai
 
     results, errors, unconfigured = {}, {}, {}
-    for account, wanted, query in (("claude", want_claude, query_claude),
+    for account, wanted, query in (("claude", want_claude, lambda: query_claude(errors=errors)),
                                    ("kimi", want_kimi, query_kimi),
                                    ("codex", want_codex, query_codex),
                                    ("zai", want_zai, query_zai)):
@@ -1853,9 +2449,25 @@ def main(argv=None):
         except Exception as e:
             errors[account] = f"{type(e).__name__}: {e}"
 
+    accounts = None
+    if want_claude:
+        try:
+            accounts = query_claude_accounts(results.get("claude"), errors)
+        except Exception as e:
+            errors["claude_accounts"] = f"{type(e).__name__}: {e}"
+    openrouter = None
+    try:
+        openrouter = query_openrouter()
+    except Exception as e:
+        errors["openrouter"] = f"{type(e).__name__}: {e}"
+
     if args.json:
-        json.dump({"usage": results, "errors": errors,
-                   "unconfigured": unconfigured}, sys.stdout, indent=2)
+        output = {"usage": results, "errors": errors, "unconfigured": unconfigured}
+        if accounts is not None:
+            output["claude_accounts"] = accounts
+        if openrouter is not None:
+            output["openrouter"] = openrouter
+        json.dump(output, sys.stdout, indent=2)
         sys.stdout.write("\n")
     else:
         rows = []
@@ -1869,6 +2481,9 @@ def main(argv=None):
                     provider_notes.append(_zai_billing_note(result["_billing"]))
                 # One footer hint per provider that has any banked resets,
                 # in one shape; only the route differs.
+                if account == "codex" and isinstance(
+                        result.get("credits"), dict):
+                    provider_notes.append(_codex_credits_note(result["credits"]))
                 if account == "codex" and int(
                         result.get("_reset_credits_available") or 0) > 0:
                     provider_notes.append(
@@ -1881,8 +2496,22 @@ def main(argv=None):
                             _banked_spend_note(name, _ZAI_SPEND_ROUTE))
             elif account in errors and not args.quiet:
                 print(f"{name}: ERROR — {errors[account]}", file=sys.stderr)
+            if account == "claude":
+                for name, reading in (accounts or {}).items():
+                    if not reading["live"]:
+                        rows.extend(_table_rows(f"Claude {name}", reading))
+        if not args.quiet:
+            for account, error in errors.items():
+                if account.startswith("claude:"):
+                    print(f"Claude {account.split(':', 1)[1]}: ERROR — {error}", file=sys.stderr)
+            if "openrouter" in errors:
+                print(f"OpenRouter: ERROR — {errors['openrouter']}", file=sys.stderr)
+            if "claude_accounts" in errors:
+                print(f"Claude accounts: ERROR — {errors['claude_accounts']}", file=sys.stderr)
         if rows:
             print(_render_table(rows, provider_notes))
+        if openrouter is not None:
+            print(f"OpenRouter balance ${openrouter['balance']:.2f}")
 
     return 1 if errors else 0
 

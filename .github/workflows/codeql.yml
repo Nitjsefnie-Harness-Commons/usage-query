@@ -2,31 +2,22 @@ name: codeql
 
 # Static security analysis (advanced setup, not the repo-settings "default
 # setup" — the config lives here so it is reviewable in a diff like every
-# other gate). Free on this public repository; findings land in the
-# Security tab rather than turning the build red, so a new query shipping
-# upstream cannot block an unrelated push.
+# other gate). Free on this public repository; findings are uploaded to the
+# Security tab and this job is not configured to fail on them. On a pull
+# request, GitHub's separate "Code scanning results" check does fail by
+# default on a finding of error, critical or high severity.
 #
-# TRIGGER DIFFERS FROM THE OTHER WORKFLOWS ON PURPOSE. The rest of the
-# suite builds on `pull_request_review` once an approving review lands.
-# CodeQL does not, because `analyze` uploads its SARIF against the ref and
-# SHA of the *event*, while our checkout step deliberately takes
-# `pull_request.head.sha`. On a review event those two are different
-# commits, so the alerts would be filed against a tree that was never the
-# one analysed. `push` fires on every branch in this repo, which already
-# covers the head of any same-repo PR, so nothing is actually lost.
-#
-# The weekly cron is not redundant with push: CodeQL's query packs are
-# updated continuously, and a new query only ever runs against code that
-# has changed since it shipped. Without the cron, a rule published today
-# would never be applied to a file last touched last year.
+# The weekly cron is not redundant with ci-gate.yml, which calls this per
+# push or pull request and skips a change touching nothing but Markdown,
+# LICENSE or .gitignore. The scheduled run analyses the last commit on the
+# default branch, so that branch is re-analysed even after weeks with no
+# code change pushed to it. GitHub gives the reason for scanning on a
+# schedule: it informs you about the latest vulnerabilities and errors that
+# GitHub, security researchers and the community discover, even when
+# developers aren't actively maintaining the repository.
 
 on:
-  push:
-    paths-ignore:
-      - '**/*.md'
-      - 'LICENSE'
-      - '.gitignore'
-  pull_request:
+  workflow_call:
   schedule:
     # Wednesday 03:47 UTC. Off the hour and off Monday deliberately: the top
     # of the hour is when every cron on GitHub fires at once and jobs queue.
@@ -34,7 +25,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: codeql-${{ github.ref }}
+  group: ${{ github.workflow == 'codeql' && format('codeql-{0}', github.ref) || format('codeql-called-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
@@ -62,23 +53,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # No `ref:` here, unlike the other workflows: CodeQL must analyse
-          # exactly the commit it will file alerts against, which is the
-          # event's own SHA.
+          # No `ref:` here, so this checks out the event's own commit: on
+          # `pull_request` the PR's merge commit, on `push` the pushed commit.
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@ff2f1c621b7f889edc0d3c761ac2e6a3f8cdb0dd # v4.37.7
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-          # `security-extended` over the default `security` pack: this code parses
-          # untrusted transcript and config files off disk and builds paths
-          # from their contents, which is what the extra precision-medium
-          # queries are good at.
+          # `security-extended` over the default `code-scanning` suite: it is
+          # that suite plus lower severity and precision queries. This code
+          # parses credential and account-state files off disk and builds
+          # paths from names in them, so the extra queries are worth their
+          # extra noise.
           queries: security-extended
 
       - name: Analyze
-        uses: github/codeql-action/analyze@ff2f1c621b7f889edc0d3c761ac2e6a3f8cdb0dd # v4.37.7
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
