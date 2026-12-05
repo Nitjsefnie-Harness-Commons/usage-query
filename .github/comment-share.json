@@ -51,10 +51,6 @@
     1399,
     5399
   ],
-  "tests/test_stale_error.py": [
-    1722,
-    10549
-  ],
   "tests/test_usage_query_behavior.py": [
     4752,
     25994
