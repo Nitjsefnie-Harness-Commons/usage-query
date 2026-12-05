@@ -7,17 +7,12 @@
 #
 # Dependabot PRs get the same `pull_request` checks as any other PR.
 #
-# No entry sets `labels`: a label named there must already exist on the
-# repository, and a missing one makes Dependabot post a complaint comment
-# on every pull request instead of labeling it.
-#
 # There is no npm entry: this repo has no JavaScript at all.
 
 version: 2
 updates:
-  # requirements-dev.txt (lint/type toolchain) and requirements-test.txt
-  # (coverage). There is no runtime entry: the distributed package is
-  # stdlib-only on purpose.
+  # requirements-dev.txt (lint/types), requirements-test.txt (coverage).
+  # No runtime entry: the package is stdlib-only on purpose.
   - package-ecosystem: pip
     directory: "/"
     schedule:
@@ -27,8 +22,6 @@ updates:
       timezone: Etc/UTC
     open-pull-requests-limit: 5
     commit-message:
-      # `deps` is not one of the types CONTRIBUTING.md pins; `build` is,
-      # and `include: scope` is what turns the prefix into `build(deps):`.
       prefix: build
       include: scope
 
