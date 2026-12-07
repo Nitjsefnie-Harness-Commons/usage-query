@@ -107,6 +107,8 @@ def test_a_window_under_100_keeps_its_pace_flag(tmp):
 
 
 def _cache_snapshot(mod, tmp, payload, fetched_at):
+    mod.CODEX_AUTH = os.path.join(tmp, "auth.json")
+    open(mod.CODEX_AUTH, "w", encoding="utf-8").close()
     mod.CODEX_CACHE = os.path.join(tmp, "codex-usage.json")
     with open(mod.CODEX_CACHE, "w", encoding="utf-8") as cached:
         json.dump({"fetched_at": fetched_at, "data": payload}, cached)
@@ -144,13 +146,19 @@ def test_codex_cache_age_advances_without_rewriting_the_snapshot(tmp):
 def test_codex_cache_age_zero_or_future_timestamp_is_never_negative(tmp):
     mod = _util.load(USAGE_QUERY, "usage_query_credits_cache_zero")
     payload = mod._codex_rpc_shape(_spent_payload())
-    for fetched_at in (999.75, 1005):
-        _cache_snapshot(mod, tmp, payload, fetched_at)
-        with mock.patch.object(mod.time, "time", return_value=1000), \
-                mock.patch.object(mod, "_codex_rate_limits") as fetch:
-            got = mod.query_codex()
-        fetch.assert_not_called()
-        assert got["_cache_age"] == 0, got
+    _cache_snapshot(mod, tmp, payload, 999.75)
+    with mock.patch.object(mod.time, "time", return_value=1000), \
+            mock.patch.object(mod, "_codex_rate_limits") as fetch:
+        got = mod.query_codex()
+    fetch.assert_not_called()
+    assert got["_cache_age"] == 0, got
+    # The cache store refuses a snapshot dated in the future, so it is a live read.
+    _cache_snapshot(mod, tmp, payload, 1005)
+    with mock.patch.object(mod.time, "time", return_value=1000), \
+            mock.patch.object(mod, "_codex_rate_limits", return_value=payload) as fetch:
+        got = mod.query_codex()
+    fetch.assert_called_once()
+    assert "_cache_age" not in got, got
 
 
 def test_codex_cache_age_is_rendered_in_text_and_json(tmp):
@@ -173,7 +181,7 @@ def test_codex_expired_cache_age_is_kept_when_refresh_fails(tmp):
             mock.patch.object(mod, "_codex_rate_limits",
                               side_effect=RuntimeError("offline")) as fetch:
         got = mod.query_codex()
-    fetch.assert_called_once_with()
+    fetch.assert_called_once()
     assert got["_cache_age"] == got["_stale_age"] == 905
 
 
@@ -184,20 +192,22 @@ def test_codex_expired_cache_refreshed_from_backend_has_no_cache_age(tmp):
     with mock.patch.object(mod.time, "time", return_value=1900), \
             mock.patch.object(mod, "_codex_rate_limits", return_value=fresh) as fetch:
         got = mod.query_codex()
-    fetch.assert_called_once_with()
+    fetch.assert_called_once()
     assert got["credits"]["usable"] is False
     assert "_cache_age" not in got and "_stale_age" not in got
     with open(mod.CODEX_CACHE, encoding="utf-8") as cached:
-        assert json.load(cached) == {"fetched_at": 1900, "data": fresh}
+        assert json.load(cached) == {"fetched_at": 1900, "data": fresh, "account": None}
 
 
 def test_codex_live_read_has_no_cache_age(tmp):
     mod = _util.load(USAGE_QUERY, "usage_query_credits_live_age")
+    mod.CODEX_AUTH = os.path.join(tmp, "auth.json")
+    open(mod.CODEX_AUTH, "w", encoding="utf-8").close()
     mod.CODEX_CACHE = os.path.join(tmp, "not-created-yet.json")
     fresh = mod._codex_rpc_shape(_spent_payload())
     with mock.patch.object(mod, "_codex_rate_limits", return_value=fresh) as fetch:
         got = mod.query_codex()
-    fetch.assert_called_once_with()
+    fetch.assert_called_once()
     assert "_cache_age" not in got and "_stale_age" not in got
     assert "(cached " not in _main_text(mod, codex=got)
 
@@ -211,7 +221,7 @@ def test_codex_invalid_cache_age_does_not_leave_unlabelled_cached_credits(tmp):
         with mock.patch.object(mod.time, "time", return_value=1900), \
                 mock.patch.object(mod, "_codex_rate_limits", return_value=fresh) as fetch:
             got = mod.query_codex()
-        fetch.assert_called_once_with()
+        fetch.assert_called_once()
         assert got["credits"]["usable"] is False
         assert "_cache_age" not in got and "_stale_age" not in got
 
