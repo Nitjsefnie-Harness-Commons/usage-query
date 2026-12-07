@@ -140,8 +140,7 @@ def test_codex_annotation_rides_the_first_row_and_the_old_footer_is_gone(tmp):
     assert ("1 banked reset available (earliest expires "
             f"{_at(datetime(2026, 10, 29, 19, 56, tzinfo=timezone.utc))}, "
             "in 29d7h)") in first, text
-    assert "Codex banked resets:" not in text
-    assert "account/rateLimitResetCredit/consume" in text
+    assert "Codex banked resets:" not in text and "account/rateLimitResetCredit/consume" in text
 
 
 def test_the_spend_hint_prints_once_per_provider(tmp):
@@ -183,8 +182,7 @@ def test_banked_resets_json_carries_both_providers(tmp):
     assert usage["codex"]["_reset_credits"][0]["title"] == "Full reset"
     # The mocked z.ai result bypasses query_zai, so its public key is absent
     # here; the real pipeline adds it, and the next test proves that.
-    assert usage["zai"]["_weekly_resets"]["available"] == 4
-    assert "banked_resets" not in usage["zai"]
+    assert usage["zai"]["_weekly_resets"]["available"] == 4 and "banked_resets" not in usage["zai"]
 
 
 def test_zai_json_carries_banked_resets_from_the_real_envelope(tmp):
@@ -219,8 +217,7 @@ def test_zero_available_is_silent_and_json_carries_no_key(tmp):
                            zai=_zai_result(mod, available=0),
                            argv=["--json"])
     usage = json.loads(json_text)["usage"]
-    assert "banked_resets" not in usage["codex"]
-    assert "banked_resets" not in usage["zai"]
+    assert "banked_resets" not in usage["codex"] and "banked_resets" not in usage["zai"]
     # The private blocks still answer the question.
     assert usage["codex"]["_reset_credits_available"] == 0
     assert usage["zai"]["_weekly_resets"]["available"] == 0

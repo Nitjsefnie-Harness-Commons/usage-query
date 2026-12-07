@@ -117,11 +117,9 @@ def test_live_stays_live_persists_under_lock_to_live_file(tmp):
         errors = {}
         with mock.patch.object(mod.os, "replace", side_effect=replace):
             got = query(mod, accounts, "alpha", errors)
-        assert errors == {} and got["five_hour"]["pct"] == 25
-        assert replacements == [Path(mod.CLAUDE_CRED)]
+        assert errors == {} and got["five_hour"]["pct"] == 25 and replacements == [Path(mod.CLAUDE_CRED)]
         assert_new_pair(Path(mod.CLAUDE_CRED))
-        assert (accounts / "alpha.json").read_bytes() == stash
-        assert not (accounts / ".lock").exists()
+        assert (accounts / "alpha.json").read_bytes() == stash and not (accounts / ".lock").exists()
         assert http.calls == [("refresh", "live-token-refresh"), ("usage", "Bearer new-access")]
 
 
@@ -141,11 +139,9 @@ def test_inactive_stays_inactive_persists_under_lock_to_stash(tmp):
         errors = {}
         with mock.patch.object(mod.os, "replace", side_effect=replace):
             got = query(mod, accounts, "beta", errors)
-        assert errors == {} and got["five_hour"]["pct"] == 25
-        assert destinations == [accounts / "beta.json"]
+        assert errors == {} and got["five_hour"]["pct"] == 25 and destinations == [accounts / "beta.json"]
         assert_new_pair(accounts / "beta.json")
-        assert Path(mod.CLAUDE_CRED).read_bytes() == live
-        assert not (accounts / ".lock").exists()
+        assert Path(mod.CLAUDE_CRED).read_bytes() == live and not (accounts / ".lock").exists()
 
 
 def on_lock_entry(mod, accounts, entry, action):
@@ -326,8 +322,7 @@ def test_snapshot_lock_deadline_does_not_refresh(tmp):
                     mock.patch.object(mod.time, "sleep", side_effect=sleep):
                 rc, raw, _, got = run_json(mod)
             assert rc == 1 and "claude" in got["errors"], raw
-            assert "lock" in got["errors"]["claude"].lower()
-            assert "claude" not in got["usage"]
+            assert "lock" in got["errors"]["claude"].lower() and "claude" not in got["usage"]
             assert clock[0] >= mod.CLAUDE_CODE_LOCK_WAIT and sleeps, "lock contention never waited to the deadline"
             assert child.poll() is None and (accounts / ".lock").exists()
             assert Path(mod.CLAUDE_CRED).read_bytes() == live, "snapshot timeout changed credentials"
@@ -347,8 +342,7 @@ def test_stale_lock_is_removed_and_refresh_persists(tmp):
 
         def opened(path, flags, mode=0o777):
             if Path(path) == lock:
-                assert flags == os.O_CREAT | os.O_EXCL | os.O_WRONLY
-                assert mode == 0o600
+                assert flags == os.O_CREAT | os.O_EXCL | os.O_WRONLY and mode == 0o600
                 acquired.append(path)
             return real_open(path, flags, mode)
 
