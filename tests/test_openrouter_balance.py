@@ -2,16 +2,20 @@
 import io
 import json
 import os
-import subprocess
+import signal
 import sys
+import threading
+import time
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
 import _util
 
-
 BALANCE = {"total_credits": 170.0, "total_usage": 166.6, "balance": 3.36}
+SPAWNER = ("import os, subprocess, sys, time\n"  # hangs; its child ignores SIGTERM, marks `started`, then `survived` 4 s later unless killed
+           "subprocess.Popen([sys.executable, '-c', \"import signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); open(sys.argv[1] + '/started', 'w').close(); time.sleep(4); open(sys.argv[1] + '/survived', 'w').close()\", os.path.dirname(os.path.abspath(__file__))])\n"
+           "time.sleep(60)\n")
 
 
 def setup(tmp, source=None):
@@ -34,7 +38,7 @@ def run(mod, *flags):
 def test_absent_script_is_silent_and_never_spawned(tmp):
     mod, helper = setup(tmp)
     assert not helper.exists()
-    with mock.patch("subprocess.run", side_effect=AssertionError("absent script spawned")):
+    with mock.patch("subprocess.Popen", side_effect=AssertionError("absent script spawned")):
         rc, raw, err = run(mod, "--json")
         assert rc == 0 and err == ""
         assert json.loads(raw) == {"usage": {"claude": {}}, "errors": {}, "unconfigured": {}}
@@ -47,9 +51,7 @@ def test_present_script_reports_exact_object_and_text_balance(tmp):
                    f"print(json.dumps({BALANCE!r}))\n")
     rc, raw, err = run(mod, "--json")
     got = json.loads(raw)
-    assert rc == 0 and err == "", (rc, raw, err)
-    assert got.get("openrouter") == BALANCE
-    assert set(got["usage"]) == {"claude"}
+    assert rc == 0 and err == "" and got.get("openrouter") == BALANCE and set(got["usage"]) == {"claude"}, (rc, raw, err)
     assert run(mod) == (0, "OpenRouter balance $3.36\n", "")
 
 
@@ -57,49 +59,52 @@ def test_present_failing_script_records_one_error(tmp):
     mod, _ = setup(tmp, "import sys\nsys.exit(7)\n")
     rc, raw, err = run(mod, "--json")
     got = json.loads(raw)
-    assert rc == 1 and err == ""
-    assert "openrouter" not in got
-    assert set(got["errors"]) == {"openrouter"}
-    assert "7" in got["errors"]["openrouter"]
+    assert rc == 1 and err == "" and "openrouter" not in got, raw
+    assert set(got["errors"]) == {"openrouter"} and "7" in got["errors"]["openrouter"]
     rc, text, err = run(mod)
-    assert rc == 1 and text == ""
-    assert "OpenRouter: ERROR" in err
+    assert rc == 1 and text == "" and "OpenRouter: ERROR" in err
     assert run(mod, "--quiet") == (1, "", "")
 
 
-def test_script_is_invoked_with_argv_no_shell_and_timeout(tmp):
-    mod, helper = setup(tmp, "")
+def assert_child_stopped(helper):
+    assert (helper.parent / "started").exists(), "the helper's child never started"
+    time.sleep(5)
+    assert not (helper.parent / "survived").exists(), "the helper's child outlived it"
 
-    def execute(argv, **kwargs):
-        assert argv[0] == sys.executable
-        assert Path(argv[1]) == helper
-        assert argv[2:] == ["credits", "--json"]
-        assert kwargs.get("shell", False) is False
-        assert 0 < kwargs["timeout"] <= 30
-        assert kwargs["capture_output"] and kwargs["text"] and kwargs["check"]
-        return subprocess.CompletedProcess(argv, 0, json.dumps(BALANCE), "")
 
-    with mock.patch("subprocess.run", side_effect=execute):
+def test_timeout_stops_the_helper_and_its_children_and_keeps_usage(tmp):
+    mod, helper = setup(tmp, SPAWNER)
+    with mock.patch.object(mod, "TIMEOUT", 2):
+        start = time.monotonic()
         rc, raw, _ = run(mod, "--json")
-    assert rc == 0 and json.loads(raw)["openrouter"] == BALANCE, (rc, raw)
+    got, elapsed = json.loads(raw), time.monotonic() - start
+    assert rc == 1 and got["usage"] == {"claude": {}} and "openrouter" not in got and elapsed < 30, (elapsed, raw)
+    assert set(got["errors"]) == {"openrouter"} and "TimeoutExpired" in got["errors"]["openrouter"]
+    if os.name == "posix":  # Windows has no process group to kill; there only the helper is stopped
+        assert_child_stopped(helper)
 
 
-def test_timeout_records_an_error_and_keeps_usage(tmp):
-    mod, _ = setup(tmp, "")
-    with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("helper", 5)):
-        rc, raw, _ = run(mod, "--json")
-    got = json.loads(raw)
-    assert rc == 1 and "openrouter" not in got
-    assert set(got["errors"]) == {"openrouter"}
-    assert got["usage"] == {"claude": {}}
+def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
+    if os.name != "posix":
+        _util.skip("signalling this process is POSIX-only")
+    mod, helper = setup(tmp, SPAWNER)
+    for sig, raised in ((signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, SystemExit), (signal.SIGHUP, SystemExit)):
+        for marker in ("started", "survived"):
+            (helper.parent / marker).unlink(missing_ok=True)
+        threading.Timer(1.5, os.kill, (os.getpid(), sig)).start()
+        try:
+            run(mod)
+            raise AssertionError(f"{sig!r} did not end the query")
+        except raised as stop:  # a trapped SIGTERM/SIGHUP exits 128 + signum, as the untrapped signal would
+            assert raised is KeyboardInterrupt or (stop.code, signal.getsignal(sig)) == (128 + sig, signal.SIG_DFL), (sig, stop)
+        assert_child_stopped(helper)
 
 
 def test_invalid_json_or_balance_is_an_error(tmp):
     for name, source in (("invalid", "print('not json')\n"),
                          ("missing", "print('{}')\n"),
                          ("wrong", "print('{\"balance\":\"invalid\"}')\n")):
-        home = Path(tmp) / name
-        home.mkdir()
+        (home := Path(tmp) / name).mkdir()
         with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
             mod, _ = setup(str(home), source)
             rc, raw, _ = run(mod, "--json")
