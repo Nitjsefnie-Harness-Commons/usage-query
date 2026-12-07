@@ -54,8 +54,7 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
         stored = json.load(f)
     assert stored["access_token"] == "access-token-new"
     assert stored["refresh_token"] == "refresh-token-new", "the consumed refresh_token was left on disk"
-    assert stored["expires_at"] > time.time() + 800
-    assert stored["keep_me"] == "untouched"
+    assert stored["expires_at"] > time.time() + 800 and stored["keep_me"] == "untouched"
     if os.name != "nt":
         assert stat.S_IMODE(os.stat(cred).st_mode) == 0o600
     assert os.listdir(tmp) == ["kimi-code.json"], "temp file left beside the credential"
@@ -213,9 +212,7 @@ def test_codex_maps_the_backend_payload_into_the_rpc_shape(tmp):
     assert got["rateLimitResetCredits"]["availableCount"] == 1
     # ... and the normalizer downstream still reads it, unchanged.
     out = mod._normalize_codex(got)
-    assert out["weekly"]["pct"] == 95
-    assert out["_plan_type"] == "pro"
-    assert out["_reset_credits_available"] == 1
+    assert out["weekly"]["pct"] == 95 and out["_plan_type"] == "pro" and out["_reset_credits_available"] == 1
     assert [row["label"] for row in out["_scoped"]] == ["5h:GPT-Codex-Spark", "7d:GPT-Codex-Spark"]
 
 
@@ -308,9 +305,7 @@ def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
     with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), \
             mock.patch.object(mod, "_get_retry", side_effect=flaky):
         got = mod._codex_rate_limits()
-    assert len(calls) == 2
-    assert calls[1] == "Bearer access-token-new"
-    assert got["rateLimits"]["limitId"] == "codex"
+    assert len(calls) == 2 and calls[1] == "Bearer access-token-new" and got["rateLimits"]["limitId"] == "codex"
 
     # A second 401, after the refresh, is a real failure and is not retried.
     _write_codex_auth(auth, 86400)
@@ -340,8 +335,7 @@ def test_codex_failed_refresh_reports_and_leaves_the_credential_alone(tmp):
         try:
             mod._codex_rate_limits()
         except RuntimeError as exc:
-            assert "HTTP 400" in str(exc)
-            assert "codex login" in str(exc)
+            assert "HTTP 400" in str(exc) and "codex login" in str(exc)
         else:
             raise AssertionError("a dead refresh token produced a result")
     fetch.assert_not_called()

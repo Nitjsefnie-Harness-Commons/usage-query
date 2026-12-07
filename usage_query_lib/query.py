@@ -133,6 +133,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -142,7 +143,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta, timezone
 from . import cache_store, claude_probe, claude_state, zai_schedule
 
@@ -520,10 +521,8 @@ def _lock_heartbeat(*paths):
     def beat():
         while not stop.wait(LOCK_HEARTBEAT):
             for path in paths:
-                try:
+                with suppress(OSError):
                     os.utime(path)
-                except OSError:
-                    pass
 
     thread = threading.Thread(target=beat, daemon=True)
     thread.start()
@@ -536,17 +535,13 @@ def _lock_heartbeat(*paths):
 
 def _mkdir_lock(path, stale=CLAUDE_CODE_LOCK_STALE):
     """Create a lock directory, reclaiming a stale one once; False while held."""
-    try:
+    with suppress(FileExistsError):
         os.mkdir(path)
         return True
-    except FileExistsError:
-        pass
-    try:
+    with suppress(FileNotFoundError):
         if time.time() - os.stat(path).st_mtime <= stale:
             return False
         os.rmdir(path)
-    except FileNotFoundError:
-        pass
     try:
         os.mkdir(path)
         return True
@@ -581,10 +576,8 @@ def _claude_code_refresh_lock():
             yield
     finally:
         for path in reversed(held):
-            try:
+            with suppress(FileNotFoundError):
                 os.rmdir(path)
-            except FileNotFoundError:
-                pass
 
 
 @contextmanager
@@ -602,10 +595,8 @@ def _claude_storage_write_lock():
         with _lock_heartbeat(path):
             yield
     finally:
-        try:
+        with suppress(FileNotFoundError):
             os.rmdir(path)
-        except FileNotFoundError:
-            pass
 
 
 def _claude_accounts_lock(directory):
@@ -715,17 +706,13 @@ def _replace_claude_cred(full, cred_path):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(full, f)
-        try:
+        with suppress(OSError):
             os.chmod(tmp, 0o600)
-        except OSError:
-            pass
         os.replace(tmp, cred_path)
     finally:
         if os.path.exists(tmp):
-            try:
+            with suppress(OSError):
                 os.remove(tmp)
-            except OSError:
-                pass
 
 
 def _persist_claude_cred(full, resp, cred_path, account_name, sent, errors):
@@ -846,15 +833,13 @@ def _claude_log_refresh(account_name, sent, destination, outcome):
     line = (f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} pid={os.getpid()} "
             f"op=refresh account={account_name or '?'} rt={_token_fingerprint(sent)} "
             f"file={destination} outcome={outcome}\n")
-    try:
+    with suppress(OSError):
         fd = os.open(os.path.join(directory, "accounts.log"),
                      os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
             os.write(fd, line.encode("utf-8"))
         finally:
             os.close(fd)
-    except OSError:
-        pass
 
 
 def _claude_refresh_grant(full, cred_path, account_name, source, errors):
@@ -1052,9 +1037,31 @@ def query_openrouter():
     script = os.path.expanduser("~/.agent-bundle/scripts/openrouter_key.py")
     if not os.path.isfile(script):
         return None
-    result = subprocess.run([sys.executable, script, "credits", "--json"],
-                            capture_output=True, text=True, timeout=TIMEOUT, check=True)
-    credit_info = json.loads(result.stdout)
+    argv, posix = [sys.executable, script, "credits", "--json"], os.name == "posix"
+    # Its own session on POSIX, so a timeout or Ctrl-C can kill the processes it started too. That session misses a
+    # SIGTERM or SIGHUP sent to our group, so while it runs one that would end us exits through the same group kill.
+    traps = (signal.SIGTERM, signal.SIGHUP) if posix and threading.current_thread() is threading.main_thread() else ()
+    saved = {sig: signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
+             for sig in traps if signal.getsignal(sig) == signal.SIG_DFL}
+    try:
+        with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, start_new_session=posix) as proc:
+            try:
+                out, err = proc.communicate(timeout=TIMEOUT)
+            except BaseException:
+                if posix:
+                    with suppress(ProcessLookupError, PermissionError):  # macOS: EPERM for an all-zombie group
+                        os.killpg(proc.pid, signal.SIGKILL)
+                else:
+                    proc.kill()
+                    proc.communicate()
+                raise
+    finally:
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
+    if proc.returncode:
+        raise subprocess.CalledProcessError(proc.returncode, argv, out, err)
+    credit_info = json.loads(out)
     if not isinstance(credit_info, dict) or not isinstance(credit_info.get("balance"), (int, float)):
         raise ValueError("OpenRouter helper returned no numeric balance")
     return credit_info
@@ -1110,17 +1117,13 @@ def _persist_kimi_cred(cred, resp):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(updated, f)
-        try:
+        with suppress(OSError):
             os.chmod(tmp, 0o600)
-        except OSError:
-            pass
         os.replace(tmp, KIMI_CRED)
     finally:
         if os.path.exists(tmp):
-            try:
+            with suppress(OSError):
                 os.remove(tmp)
-            except OSError:
-                pass
     return updated["access_token"]
 
 
@@ -1795,17 +1798,13 @@ def _persist_codex_cred(full, resp):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(full, f, indent=2)
-        try:
+        with suppress(OSError):
             os.chmod(tmp, mode)
-        except OSError:
-            pass
         os.replace(tmp, CODEX_AUTH)
     finally:
         if os.path.exists(tmp):
-            try:
+            with suppress(OSError):
                 os.remove(tmp)
-            except OSError:
-                pass
     return tokens.get("access_token") or ""
 
 
