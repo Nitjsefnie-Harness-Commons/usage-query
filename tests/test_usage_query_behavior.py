@@ -77,9 +77,7 @@ def test_reset_rendering_handles_inactive_and_unknown_length_windows(tmp):
         "five_hour": {"pct": 80.0, "pace_pct": None, "recover_in": None,
                        "resets_at": label, "resets_in": duration},
     })
-    assert rows[0][3] == "—"
-    assert rows[0][4] == label
-    assert rows[0][5] == "—"
+    assert rows[0][3] == "—" and rows[0][4] == label and rows[0][5] == "—"
 
 
 def test_table_output_contains_rows_for_multiple_providers(tmp):
@@ -115,9 +113,7 @@ def _assert_provider_selection(mod, flag, selected):
         output = io.StringIO()
         with redirect_stdout(output):
             rc = mod.main([flag, "--json"])
-    assert rc == 0
-    assert set(json.loads(output.getvalue())["usage"]) == {selected}
-    assert calls == {selected: 1}
+    assert rc == 0 and set(json.loads(output.getvalue())["usage"]) == {selected} and calls == {selected: 1}
 
 
 def test_provider_selection_flags_query_only_the_selected_account(tmp):
@@ -145,12 +141,8 @@ def test_an_uninstalled_provider_is_skipped_not_reported_as_an_error(tmp):
         with redirect_stdout(output), redirect_stderr(errs):
             rc = mod.main(["--json"])
     payload = json.loads(output.getvalue())
-    assert rc == 0
-    assert payload["errors"] == {}
-    assert set(payload["usage"]) == {"claude", "codex"}
-    assert "kimi" in payload["unconfigured"]
-    assert "zai" in payload["unconfigured"]
-    assert errs.getvalue() == ""
+    assert rc == 0 and payload["errors"] == {} and set(payload["usage"]) == {"claude", "codex"}, payload
+    assert "kimi" in payload["unconfigured"] and "zai" in payload["unconfigured"] and errs.getvalue() == ""
 
 
 def test_naming_an_uninstalled_provider_is_still_an_error(tmp):
@@ -163,9 +155,7 @@ def test_naming_an_uninstalled_provider_is_still_an_error(tmp):
         with redirect_stdout(output), redirect_stderr(errs):
             rc = mod.main(["--kimi", "--json"])
     payload = json.loads(output.getvalue())
-    assert rc == 1
-    assert "kimi" in payload["errors"]
-    assert payload["unconfigured"] == {}
+    assert rc == 1 and "kimi" in payload["errors"] and payload["unconfigured"] == {}, payload
 
 
 def test_a_removed_provider_is_not_spoken_for_by_its_leftover_cache(tmp):
@@ -293,8 +283,7 @@ def test_zai_human_and_json_output_include_billing_schedule(tmp):
         output = io.StringIO()
         with redirect_stdout(output):
             rc = mod.main(["--zai", "--json"])
-    assert rc == 0
-    assert json.loads(output.getvalue())["usage"]["zai"]["_billing"] == billing
+    assert rc == 0 and json.loads(output.getvalue())["usage"]["zai"]["_billing"] == billing
 
 
 def test_zai_query_reads_the_documented_key_file_and_caches(tmp):
@@ -308,8 +297,7 @@ def test_zai_query_reads_the_documented_key_file_and_caches(tmp):
             out = mod.query_zai()
         assert (mod.ZAI_URL, mod._zai_headers(key)) in [c.args for c in get.call_args_list] if fetched else not get.called, key
         assert key not in Path(cache).read_text(encoding="utf-8"), "the cache stored the key"
-    assert out["_plan_type"] == "lite"
-    assert out["_billing"]["peak_hours"] == "Mon-Fri 14:00-18:00 UTC+8"
+    assert out["_plan_type"] == "lite" and out["_billing"]["peak_hours"] == "Mon-Fri 14:00-18:00 UTC+8"
     assert set(out["_billing"]["next_transition"]) == {"state", "at", "in"}
     with open(cache, encoding="utf-8") as fh:
         assert json.load(fh)["data"]["code"] == 200
@@ -349,8 +337,7 @@ def test_zai_key_resolution_follows_the_spawn_launchers(tmp):
         try:
             mod._zai_cred()
         except mod.ProviderNotConfigured as exc:
-            assert "$ZAI_API_KEY" in str(exc)
-            assert "absent.json" in str(exc)
+            assert "$ZAI_API_KEY" in str(exc) and "absent.json" in str(exc)
         else:
             raise AssertionError("a machine with no key resolved one")
 
@@ -743,9 +730,7 @@ def test_zai_query_reads_the_clock_once_for_billing_and_label(tmp):
             mock.patch.object(mod, "_zai_billing_status", billing), \
             mock.patch.object(mod, "_zai_peak_note", note):
         mod.query_zai()
-    assert seen["billing"] is not None
-    assert seen["note"] is not None
-    assert seen["billing"] == seen["note"]
+    assert seen["billing"] is not None and seen["billing"] == seen["note"]
 
 
 def main():
