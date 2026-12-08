@@ -1,3 +1,5 @@
+"""Check the repository's GitHub Actions workflow definitions."""
+
 import itertools
 import json
 import os
