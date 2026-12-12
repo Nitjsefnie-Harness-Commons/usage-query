@@ -2,9 +2,8 @@ name: ci gate
 
 # One workflow calls every gate so one check, `aggregate`, can be required:
 # a gate with its own path filter reports nothing on a commit it skips.
-# classify skips every leg for a Markdown/LICENSE/.gitignore-only change and
-# actionlint unless a workflow or dependabot.yml changed; any event or
-# history it cannot read runs every leg.
+# classify skips code checks for docs-only changes and actionlint unless
+# a workflow or dependabot.yml changed. Secrets can appear in any file.
 
 on:
   pull_request:
@@ -79,6 +78,10 @@ jobs:
           echo "docs_only=$docs_only workflows=$workflows"
           { echo "docs_only=$docs_only"; echo "workflows=$workflows"; } >> "$GITHUB_OUTPUT"
 
+  secrets:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/secrets.yml
+
   lint:
     needs: classify
     if: needs.classify.outputs.docs_only != 'true'
@@ -117,7 +120,7 @@ jobs:
     # always(): a cancelled or failed leg must turn this red, not skip it,
     # since a skipped required check counts as passing.
     if: always()
-    needs: [classify, lint, types, tests, audit, codeql, actionlint]
+    needs: [classify, secrets, lint, types, tests, audit, codeql, actionlint]
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -125,9 +128,10 @@ jobs:
       - name: Fold every leg's result
         env:
           NEEDS: ${{ toJSON(needs) }}
+          NON_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
         run: |
-          jq -e 'has("classify")' <<< "$NEEDS" > /dev/null \
-            || { echo "needs carries no classify entry" >&2; exit 1; }
+          jq -e 'has("classify") and has("secrets")' <<< "$NEEDS" > /dev/null \
+            || { echo "needs must include classify and secrets" >&2; exit 1; }
           docs_only="$(jq -r '.classify.outputs.docs_only // ""' <<< "$NEEDS")"
           workflows="$(jq -r '.classify.outputs.workflows // ""' <<< "$NEEDS")"
           legs="$(jq -r 'to_entries[] | "\(.key)\t\(.value.result // "")"' <<< "$NEEDS")" || exit 1
@@ -137,6 +141,8 @@ jobs:
             verdict=fail
             if [ "$result" = success ]; then
               verdict=pass
+            elif [ "$leg" = secrets ]; then
+              if [ "$result" = skipped ] && [ "$NON_MAIN_PUSH" = true ]; then verdict=pass; fi
             elif [ "$leg" != classify ] && [ "$result" = skipped ] \
               && { [ "$docs_only" = true ] || { [ "$leg" = actionlint ] && [ "$workflows" = false ]; }; }; then
               verdict=pass
