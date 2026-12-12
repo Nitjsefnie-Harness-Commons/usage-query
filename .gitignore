@@ -26,6 +26,7 @@
 
 # ─── root ───
 !/.gitignore
+!/.gitleaksignore
 !/.pylintrc
 !/CONTRIBUTING.md
 !/LICENSE

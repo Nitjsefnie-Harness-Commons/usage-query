@@ -1,0 +1,6 @@
+# Public OAuth client IDs (Claude and Kimi) in the original commit.
+2dedac951242aec8f96359ce78712a5a89b79ee4:usage_query_lib/query.py:generic-api-key:125
+2dedac951242aec8f96359ce78712a5a89b79ee4:usage_query_lib/query.py:generic-api-key:143
+# The same public IDs in the working tree.
+usage_query_lib/query.py:generic-api-key:159
+usage_query_lib/query.py:generic-api-key:177
