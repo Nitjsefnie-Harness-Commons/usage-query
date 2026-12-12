@@ -48,8 +48,8 @@
     10163
   ],
   "tests/test_package_contract.py": [
-    1399,
-    5399
+    823,
+    4608
   ],
   "tests/test_usage_query_behavior.py": [
     4752,
