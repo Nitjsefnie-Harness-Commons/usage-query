@@ -2249,7 +2249,7 @@ def _banked_spend_note(name, route):
 
 
 def query_codex():
-    """Normalized Codex quota windows, with fresh-cache and stale fallback.
+    """Normalized Codex windows, tagging every cached snapshot with its age.
 
     A failed live fetch serves the last cached payload however stale, tagged
     with '_stale_age' (seconds) and '_stale_error' (the failure, as
@@ -2261,7 +2261,11 @@ def query_codex():
         account = _codex_auth()["tokens"]["account_id"]
     except Exception:
         account = None
-    _, data, stale = cache_store.read(CODEX_CACHE, CODEX_CACHE_TTL, account)
+    now = time.time()
+    record, data, stale = cache_store.read(CODEX_CACHE, CODEX_CACHE_TTL, account, now)
+    cache_age = None
+    if data is not None:
+        cache_age = max(0, int(now - float(record["fetched_at"])))
     stale_age, stale_error = 0, None
     if data is None:
         try:
@@ -2271,8 +2275,11 @@ def query_codex():
             if stale is None:
                 raise
             data, stale_age = stale
+            cache_age = stale_age
             stale_error = f"{type(e).__name__}: {e}"
     out = _normalize_codex(data)
+    if cache_age is not None:
+        out["_cache_age"] = cache_age
     if stale_age:
         out["_stale_age"] = stale_age
     if stale_error:
@@ -2294,10 +2301,10 @@ def _table_rows(account, res):
     `; refresh failed: <error>` after the age when a live fetch raised). Window
     labels are duration-style throughout (5h, 7d, and e.g. 7d:Fable for a
     scoped weekly) so they read consistently."""
-    stale = res.get("_stale_age")
+    cache_age = res.get("_cache_age", res.get("_stale_age"))
     failed = res.get("_stale_error")
-    detail = f"cached {stale}s" + (f"; refresh failed: {failed}" if failed else "")
-    name = account + (f" ({detail})" if stale else "")
+    detail = f"cached {cache_age}s" + (f"; refresh failed: {failed}" if failed else "")
+    name = account + (f" ({detail})" if cache_age is not None else "")
     # The banked-resets annotation is one shape for every provider; only its
     # placement differs. z.ai's weekly reset restores the weekly window, so it
     # rides the 7d row; a Codex Full reset restores every window, so it rides

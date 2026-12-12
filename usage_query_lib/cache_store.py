@@ -21,8 +21,8 @@ def _trusted(folder) -> bool:
     return _mine(info) and not info.st_mode & stat.S_IWOTH
 
 
-def read(path, ttl, account):
-    """(record, fresh data, (stale data, age s)); a file not this user's own, or another account's, is ({}, None, None)."""
+def read(path, ttl, account, now=None):
+    """(record, fresh data, (stale data, age s)); a file not this user's own, or another account's, is ({}, None, None). `now` pins the clock for a caller that also dates the hit."""
     try:
         if not _trusted(os.path.dirname(path) or "."):
             return {}, None, None
@@ -35,7 +35,7 @@ def read(path, ttl, account):
         return {}, None, None
     fetched, data = record.get("fetched_at"), record.get("data")
     try:
-        age = time.time() - float(fetched) if isinstance(fetched, (int, float)) else math.nan
+        age = (time.time() if now is None else now) - float(fetched) if isinstance(fetched, (int, float)) else math.nan
     except OverflowError:
         age = math.nan
     if not isinstance(data, dict) or not 0 <= age < math.inf:
