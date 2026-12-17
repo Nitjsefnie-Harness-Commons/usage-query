@@ -144,7 +144,7 @@ jobs:
 
       - if: github.event_name == 'pull_request' || github.ref_name == github.event.repository.default_branch
         uses: Nitjsefnie-Actions/freshness@5edc2a45ff894cf49c5cc8d293bbae0af33507d4 # v1.0.0
-      - uses: Nitjsefnie-Actions/commit-scopes@645ca8f43b00199cebeed7a5d305b4224e902a60 # v1.0.0
+      - uses: Nitjsefnie-Actions/commit-scopes@8de5cf8631e2cbb0069ebf840918c07ff5f05f74 # v1.1.0
 
       # Inline: a self-tested fold script would grow the budgeted tests/ tree.
       - name: Fold every leg's result
