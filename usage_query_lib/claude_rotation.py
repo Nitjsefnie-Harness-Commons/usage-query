@@ -69,8 +69,9 @@ def moved(record_path, destination, replaces, entry):
     return record_path
 
 
-def adopt(directories, replaces, holders):
-    """(path, entry) of a record rotated from `replaces`; drops orphaned ones."""
+def adopt(directories, replaces, holders, only_file=None):
+    """(path, entry) of a record rotated from `replaces`, made for `only_file`
+    when given; drops orphaned ones."""
     found = None
     for directory in dict.fromkeys(directories):
         try:
@@ -86,7 +87,7 @@ def adopt(directories, replaces, holders):
                     pending = json.load(stream)
                 entry = pending["claudeAiOauth"]
                 usable = isinstance(entry, dict) and isinstance(entry.get("refreshToken"), str)
-                if usable and found is None and pending["replaces"] == replaces:
+                if usable and found is None and pending["replaces"] == replaces and only_file in (None, pending.get("file")):
                     found = path, entry
                     with suppress(OSError):
                         os.remove(temp_for(path, path))

@@ -107,5 +107,21 @@ def test_a_login_during_the_post_then_a_killed_stash_save_leaves_the_pair_to_tha
         assert pending(Path(mod.CLAUDE_CRED).parent) == pending(accounts) == [], (pending(Path(mod.CLAUDE_CRED).parent), pending(accounts))
 
 
+def test_a_pair_saved_to_a_tokenless_stash_goes_to_that_stash_alone(tmp):
+    with setup(tmp, {}, {**LIVE_REFRESH, "other-login-refresh": NEWER}) as (mod, accounts, http):
+        install(accounts)
+        credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
+        for name in ("alpha", "beta"):
+            (accounts / f"{name}.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": name, "expiresAt": 0}}), encoding="utf-8")
+        with posting(http, lambda: credentials(Path(mod.CLAUDE_CRED), "other-login", stale=True)), killed(mod, "replace"), contextlib.suppress(Killed):
+            mod._claude_access_token(mod.CLAUDE_CRED, {})
+        (accounts / "live").write_text("gamma\n", encoding="utf-8")
+        with contextlib.suppress(RuntimeError):
+            mod._claude_access_token(str(accounts / "beta.json"), {})
+        assert "refreshToken" not in json.loads((accounts / "beta.json").read_text(encoding="utf-8"))["claudeAiOauth"] and pending(accounts) == ["rotation", "tmp"], "another tokenless file took the pair"
+        assert mod._claude_access_token(str(accounts / "alpha.json"), {}) == "new-access" and http.calls == [("refresh", "live-token-refresh")] and pending(accounts) == [], http.calls
+        assert json.loads((accounts / "alpha.json").read_text(encoding="utf-8"))["claudeAiOauth"]["refreshToken"] == "new-refresh"
+
+
 if __name__ == "__main__":
     sys.exit(_util.runner(_util.collect(globals()), "clauderotation_"))

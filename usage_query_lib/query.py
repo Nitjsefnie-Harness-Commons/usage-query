@@ -766,7 +766,7 @@ def _claude_adopt_or_grant(full, cred_path, account_name, source, errors):
     stored = (full.get("claudeAiOauth") or {}).get("refreshToken")
     directory, replaces = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts"), _token_fingerprint(stored)
     found = claude_rotation.adopt((os.path.dirname(source), os.path.dirname(CLAUDE_CRED), directory), replaces,
-                                  claude_rotation.held(CLAUDE_CRED, directory, _token_fingerprint))
+                                  claude_rotation.held(CLAUDE_CRED, directory, _token_fingerprint), None if stored else os.path.abspath(source))
     if found:
         full = {**full, "claudeAiOauth": found[1]}
         _save_claude_cred(full, source, account_name, stored, errors, claude_rotation.moved(found[0], source, replaces, found[1]), "adopted")
