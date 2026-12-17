@@ -80,8 +80,8 @@ def alive(pid):
         return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"  # a zombie no ancestor reaped is dead
     except ProcessLookupError:
         return False
-    except OSError:  # no /proc here, or the pid ended since os.kill: either way the caller's next poll decides
-        return True
+    except OSError:  # no /proc here, where os.kill's answer stands; with /proc, the pid was reaped since os.kill
+        return not Path("/proc/self").exists()
 
 
 def assert_child_stopped(helper):
