@@ -32,8 +32,7 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
     pair must land on disk or the next refresh (ours or kimi's) hits invalid_grant."""
     mod = _util.load(USAGE_QUERY, "usage_query_kimi_refresh")
     cred = os.path.join(tmp, "kimi-code.json")
-    _write_kimi_cred(cred, {"access_token": "access-token-old", "refresh_token": "refresh-token-old",
-                            "expires_at": time.time() - 60, "keep_me": "untouched"})
+    _write_kimi_cred(cred, {"access_token": "access-token-old", "refresh_token": "refresh-token-old", "expires_at": time.time() - 60, "keep_me": "untouched"})
     mod.KIMI_CRED = cred
     sent = {}
 
@@ -41,11 +40,9 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
         del timeout
         sent["url"] = req.full_url
         sent["body"] = dict(urllib.parse.parse_qsl(req.data.decode("utf-8")))
-        return _FakeResponse({"access_token": "access-token-new", "refresh_token": "refresh-token-new",
-                              "expires_in": 900, "token_type": "Bearer"})
+        return _FakeResponse({"access_token": "access-token-new", "refresh_token": "refresh-token-new", "expires_in": 900, "token_type": "Bearer"})
 
-    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), \
-            mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
+    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
         assert mod._kimi_access_token() == "access-token-new"
 
     assert sent["url"] == mod.KIMI_OAUTH_TOKEN_URL
@@ -78,8 +75,7 @@ def test_kimi_client_id_is_read_from_the_installed_cli(tmp):
     upstream rotates it; an unreadable install falls back to the pinned literal."""
     mod = _util.load(USAGE_QUERY, "usage_query_kimi_client_id")
     venv = os.path.join(tmp, "venv")
-    pkg = os.path.join(venv, "lib", "python3.13", "site-packages",
-                       "kimi_cli", "auth")
+    pkg = os.path.join(venv, "lib", "python3.13", "site-packages", "kimi_cli", "auth")
     os.makedirs(pkg)
     os.makedirs(os.path.join(venv, "bin"))
     launcher = os.path.join(venv, "bin", "kimi")
@@ -87,8 +83,7 @@ def test_kimi_client_id_is_read_from_the_installed_cli(tmp):
     Path(pkg, "oauth.py").write_text('KIMI_CODE_CLIENT_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"\n', encoding="utf-8")
     with mock.patch.object(mod.shutil, "which", return_value=launcher):
         assert mod._kimi_client_id() == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    with mock.patch.object(mod.shutil, "which", return_value=None), \
-            mock.patch.object(mod.glob, "glob", return_value=[]):
+    with mock.patch.object(mod.shutil, "which", return_value=None), mock.patch.object(mod.glob, "glob", return_value=[]):
         assert mod._kimi_client_id() == mod.KIMI_OAUTH_CLIENT_ID_FALLBACK
 
 
@@ -96,21 +91,9 @@ def _codex_payload(now=None):
     """The account/rateLimits/read response shape, which is what the cache holds
     and what _normalize_codex consumes."""
     now = int(time.time() if now is None else now)
-    default = {
-        "limitId": "codex", "limitName": None, "planType": "pro",
-        "primary": {"usedPercent": 20, "windowDurationMins": 300, "resetsAt": now + 4 * 3600},
-        "secondary": {"usedPercent": 27, "windowDurationMins": 10080, "resetsAt": now + 6 * 86400},
-    }
-    spark = {
-        "limitId": "codex_bengalfox", "limitName": "GPT-Codex-Spark",
-        "primary": {"usedPercent": 3, "windowDurationMins": 10080, "resetsAt": now + 6 * 86400},
-        "secondary": None,
-    }
-    return {
-        "rateLimits": default,
-        "rateLimitsByLimitId": {"codex": default, "codex_bengalfox": spark},
-        "rateLimitResetCredits": {"availableCount": 2, "credits": []},
-    }
+    default = {"limitId": "codex", "limitName": None, "planType": "pro", "primary": {"usedPercent": 20, "windowDurationMins": 300, "resetsAt": now + 4 * 3600}, "secondary": {"usedPercent": 27, "windowDurationMins": 10080, "resetsAt": now + 6 * 86400}}
+    spark = {"limitId": "codex_bengalfox", "limitName": "GPT-Codex-Spark", "primary": {"usedPercent": 3, "windowDurationMins": 10080, "resetsAt": now + 6 * 86400}, "secondary": None}
+    return {"rateLimits": default, "rateLimitsByLimitId": {"codex": default, "codex_bengalfox": spark}, "rateLimitResetCredits": {"availableCount": 2, "credits": []}}
 
 
 def _wham_payload(now=None):
@@ -141,8 +124,7 @@ def _fake_jwt(exp):
     def seg(obj):
         raw = json.dumps(obj).encode("utf-8")
         return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    return "%s.%s.%s" % (seg({"alg": "RS256", "typ": "JWT"}),
-                         seg({"exp": int(exp)}), "signature-placeholder")
+    return "%s.%s.%s" % (seg({"alg": "RS256", "typ": "JWT"}), seg({"exp": int(exp)}), "signature-placeholder")
 
 
 def _write_codex_auth(path, exp_delta, **overrides):
@@ -188,9 +170,7 @@ def test_codex_never_reaches_for_the_codex_cli(tmp):
         payload["rate_limit_reset_credits"] = {"available_count": 0}
         return payload
 
-    with mock.patch.object(subprocess, "run", side_effect=AssertionError("Codex spawned a process")), \
-            mock.patch.object(subprocess, "Popen", side_effect=AssertionError("Codex spawned a process")), \
-            mock.patch.object(mod, "_get_retry", side_effect=fetch):
+    with mock.patch.object(subprocess, "run", side_effect=AssertionError("Codex spawned a process")), mock.patch.object(subprocess, "Popen", side_effect=AssertionError("Codex spawned a process")), mock.patch.object(mod, "_get_retry", side_effect=fetch):
         assert mod._codex_rate_limits()["rateLimits"]["primary"]["usedPercent"] == 95
     assert calls == ["https://chatgpt.com/backend-api/wham/usage"]
 
@@ -222,9 +202,7 @@ def test_codex_valid_token_is_used_without_a_refresh(tmp):
     original = _write_codex_auth(auth, 86400)
     mod.CODEX_AUTH = auth
     seen = {}
-    with mock.patch("urllib.request.urlopen") as opened, \
-            mock.patch.object(mod, "_get_retry",
-                              side_effect=_capture_get(seen, _wham_payload())):
+    with mock.patch("urllib.request.urlopen") as opened, mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
         got = mod._codex_rate_limits()
     opened.assert_not_called()
     assert seen["url"] == "https://chatgpt.com/backend-api/wham/usage"
@@ -249,14 +227,10 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
         del timeout
         sent["url"] = req.full_url
         sent["body"] = json.loads(req.data.decode("utf-8"))
-        return _FakeResponse({"id_token": "id-token-new",
-                              "access_token": "access-token-new",
-                              "refresh_token": "refresh-token-new"})
+        return _FakeResponse({"id_token": "id-token-new", "access_token": "access-token-new", "refresh_token": "refresh-token-new"})
 
     seen = {}
-    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), \
-            mock.patch.object(mod, "_get_retry",
-                              side_effect=_capture_get(seen, _wham_payload())):
+    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
         got = mod._codex_rate_limits()
 
     assert sent["url"] == mod.CODEX_OAUTH_TOKEN_URL
@@ -289,8 +263,7 @@ def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
 
     def fake_urlopen(req, timeout=None):
         del timeout, req
-        return _FakeResponse({"access_token": "access-token-new",
-                              "refresh_token": "refresh-token-new"})
+        return _FakeResponse({"access_token": "access-token-new", "refresh_token": "refresh-token-new"})
 
     def flaky(url, headers):
         # Only the usage request is the subject here; the banked-reset detail
@@ -298,21 +271,17 @@ def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
         if url.endswith("/usage"):
             calls.append(headers["Authorization"])
             if len(calls) == 1:
-                raise urllib.error.HTTPError(url, 401, "Unauthorized", {},
-                                             None)
+                raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, None)
         return _wham_payload()
 
-    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), \
-            mock.patch.object(mod, "_get_retry", side_effect=flaky):
+    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=flaky):
         got = mod._codex_rate_limits()
     assert len(calls) == 2 and calls[1] == "Bearer access-token-new" and got["rateLimits"]["limitId"] == "codex"
 
     # A second 401, after the refresh, is a real failure and is not retried.
     _write_codex_auth(auth, 86400)
-    always_401 = mock.Mock(side_effect=urllib.error.HTTPError(
-        "u", 401, "Unauthorized", {}, None))
-    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), \
-            mock.patch.object(mod, "_get_retry", always_401):
+    always_401 = mock.Mock(side_effect=urllib.error.HTTPError("u", 401, "Unauthorized", {}, None))
+    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", always_401):
         try:
             mod._codex_rate_limits()
         except RuntimeError as exc:
@@ -328,10 +297,7 @@ def test_codex_failed_refresh_reports_and_leaves_the_credential_alone(tmp):
     original = _write_codex_auth(auth, -60)
     mod.CODEX_AUTH = auth
     body = io.BytesIO(b'{"error": {"code": "refresh_token_expired"}}')
-    with mock.patch("urllib.request.urlopen",
-                    side_effect=urllib.error.HTTPError(
-                        mod.CODEX_OAUTH_TOKEN_URL, 400, "Bad Request", {}, body)), \
-            mock.patch.object(mod, "_get_retry") as fetch:
+    with mock.patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError(mod.CODEX_OAUTH_TOKEN_URL, 400, "Bad Request", {}, body)), mock.patch.object(mod, "_get_retry") as fetch:
         try:
             mod._codex_rate_limits()
         except RuntimeError as exc:
@@ -376,8 +342,7 @@ def test_codex_serves_a_cached_reading_only_to_the_account_it_was_fetched_for(tm
         _write_codex_auth(mod.CODEX_AUTH, 86400, tokens={"access_token": token, "account_id": account})
         payload = _codex_payload(now)
         payload["rateLimits"]["primary"]["usedPercent"] = {"acct-A": 88, "acct-B": 4}[account]
-        with mock.patch.object(mod, "_codex_rate_limits", side_effect=outage or [payload]) as fetch, \
-                mock.patch.object(mod.time, "time", return_value=now + later):
+        with mock.patch.object(mod, "_codex_rate_limits", side_effect=outage or [payload]) as fetch, mock.patch.object(mod.time, "time", return_value=now + later):
             return mod.query_codex(), fetch.call_count
     assert [(got["five_hour"]["pct"], fetches) for got, fetches in (read("acct-A", "a1"), read("acct-B", "b1"), read("acct-B", "b2"))] == [(88, 1), (4, 1), (4, 0)]
     got, fetches = read("acct-B", "b3", mod.CODEX_CACHE_TTL + 1, RuntimeError("down"))
@@ -416,10 +381,7 @@ def test_codex_normalizes_default_and_model_scoped_windows(tmp):
 def test_codex_flag_queries_only_codex(tmp):
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_codex_cli")
-    with mock.patch.object(mod, "query_claude") as claude, \
-            mock.patch.object(mod, "query_kimi") as kimi, \
-            mock.patch.object(mod, "query_codex",
-                              return_value=mod._normalize_codex(_codex_payload())):
+    with mock.patch.object(mod, "query_claude") as claude, mock.patch.object(mod, "query_kimi") as kimi, mock.patch.object(mod, "query_codex", return_value=mod._normalize_codex(_codex_payload())):
         output = io.StringIO()
         with redirect_stdout(output):
             rc = mod.main(["--codex", "--json"])
@@ -433,14 +395,7 @@ def _codex_credit_detail(expires="2026-10-05T06:19:12Z"):
     """The rate-limit-reset-credits payload, in the snake_case the endpoint
     really returns -- including an ISO `expires_at`, where the window payload
     carries epoch seconds."""
-    return {
-        "available_count": 1,
-        "credits": [{
-            "id": "RateLimitResetCredit_abc", "reset_type": "codexRateLimits", "status": "available",
-            "granted_at": "2026-09-05T06:19:12Z", "expires_at": expires,
-            "title": "Full reset", "description": "One free rate limit reset.",
-        }],
-    }
+    return {"available_count": 1, "credits": [{"id": "RateLimitResetCredit_abc", "reset_type": "codexRateLimits", "status": "available", "granted_at": "2026-09-05T06:19:12Z", "expires_at": expires, "title": "Full reset", "description": "One free rate limit reset."}]}
 
 
 def _codex_routing_get(responses):
@@ -468,11 +423,7 @@ def test_codex_names_the_banked_resets_from_the_credit_endpoint(tmp):
     mod = _util.load(USAGE_QUERY, "usage_query_codex_credit_detail")
     mod.CODEX_AUTH = os.path.join(tmp, "auth.json")
     _write_codex_auth(mod.CODEX_AUTH, 86400)
-    fake, calls = _codex_routing_get({
-        "https://chatgpt.com/backend-api/wham/usage": _wham_payload(),
-        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits":
-            _codex_credit_detail(),
-    })
+    fake, calls = _codex_routing_get({"https://chatgpt.com/backend-api/wham/usage": _wham_payload(), "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits": _codex_credit_detail()})
     with mock.patch.object(mod, "_get_retry", side_effect=fake):
         got = mod._codex_rate_limits()
     assert calls == ["https://chatgpt.com/backend-api/wham/usage", "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"]
@@ -492,8 +443,7 @@ def test_codex_credit_detail_is_not_fetched_when_there_is_nothing_to_name(tmp):
     _write_codex_auth(mod.CODEX_AUTH, 86400)
     payload = _wham_payload()
     payload["rate_limit_reset_credits"] = {"available_count": 0}
-    fake, calls = _codex_routing_get({
-        "https://chatgpt.com/backend-api/wham/usage": payload})
+    fake, calls = _codex_routing_get({"https://chatgpt.com/backend-api/wham/usage": payload})
     with mock.patch.object(mod, "_get_retry", side_effect=fake):
         got = mod._codex_rate_limits()
     assert calls == ["https://chatgpt.com/backend-api/wham/usage"]
@@ -506,11 +456,7 @@ def test_codex_credit_detail_failure_still_reports_the_windows(tmp):
     mod = _util.load(USAGE_QUERY, "usage_query_codex_credit_down")
     mod.CODEX_AUTH = os.path.join(tmp, "auth.json")
     _write_codex_auth(mod.CODEX_AUTH, 86400)
-    fake, calls = _codex_routing_get({
-        "https://chatgpt.com/backend-api/wham/usage": _wham_payload(),
-        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits":
-            RuntimeError("credit endpoint is down"),
-    })
+    fake, calls = _codex_routing_get({"https://chatgpt.com/backend-api/wham/usage": _wham_payload(), "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits": RuntimeError("credit endpoint is down")})
     with mock.patch.object(mod, "_get_retry", side_effect=fake):
         got = mod._codex_rate_limits()
     assert len(calls) == 2

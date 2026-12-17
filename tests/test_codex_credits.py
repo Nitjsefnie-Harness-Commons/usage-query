@@ -16,10 +16,7 @@ from test_usage_query_oauth import _wham_payload  # noqa: E402
 USAGE_QUERY = _util.script("query.py")
 
 # The credits and spend-control blocks as the endpoint returned them live.
-_CREDITS = {"has_credits": True, "unlimited": False,
-            "overage_limit_reached": False, "balance": "62378.5917775000",
-            "approx_local_messages": [15595, 81092],
-            "approx_cloud_messages": [2495, 15595]}
+_CREDITS = {"has_credits": True, "unlimited": False, "overage_limit_reached": False, "balance": "62378.5917775000", "approx_local_messages": [15595, 81092], "approx_cloud_messages": [2495, 15595]}
 
 
 def _spent_payload(**overrides):
@@ -39,11 +36,7 @@ def test_the_rpc_shape_carries_credits_and_spend_control(tmp):
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_credits_shape")
     got = mod._codex_rpc_shape(_spent_payload())
-    assert got["credits"] == {
-        "hasCredits": True, "unlimited": False, "overageLimitReached": False,
-        "balance": "62378.5917775000",
-        "approxLocalMessages": [15595, 81092],
-        "approxCloudMessages": [2495, 15595]}, got.get("credits")
+    assert got["credits"] == {"hasCredits": True, "unlimited": False, "overageLimitReached": False, "balance": "62378.5917775000", "approxLocalMessages": [15595, 81092], "approxCloudMessages": [2495, 15595]}, got.get("credits")
     assert got["spendControlReached"] is False
 
 
@@ -52,15 +45,8 @@ def test_credits_report_a_finite_balance_or_null(tmp):
     mod = _util.load(USAGE_QUERY, "usage_query_credits_public")
     out = _result(mod, _spent_payload())
     assert out["weekly"]["pct"] == 100
-    assert out["credits"] == {
-        "has_credits": True, "unlimited": False,
-        "overage_limit_reached": False, "spend_control_reached": False,
-        "balance": 62378.5917775,
-        "approx_local_messages": [15595, 81092],
-        "approx_cloud_messages": [2495, 15595],
-        "usable": True}, out["credits"]
-    for raw, expected in ((_CREDITS["balance"], 62378.5917775), ("NaN", None),
-                          ("1e999", None), ("-Infinity", None), ("unavailable", None)):
+    assert out["credits"] == {"has_credits": True, "unlimited": False, "overage_limit_reached": False, "spend_control_reached": False, "balance": 62378.5917775, "approx_local_messages": [15595, 81092], "approx_cloud_messages": [2495, 15595], "usable": True}, out["credits"]
+    for raw, expected in ((_CREDITS["balance"], 62378.5917775), ("NaN", None), ("1e999", None), ("-Infinity", None), ("unavailable", None)):
         codex = _result(mod, _spent_payload(balance=raw))
         data = json.loads(_main_text(mod, codex=codex, argv=("--json",)))
         block = data["usage"]["codex"]["credits"]
@@ -101,8 +87,7 @@ def test_a_spent_window_reports_whether_credits_can_serve(tmp):
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_credits_text")
     prefix = "Codex credits: balance 62379 (~15595-81092 local / ~2495-15595 cloud messages); "
-    for reached, reason in ((False, "usable past a spent window"),
-                            (True, "not usable: overage limit reached")):
+    for reached, reason in ((False, "usable past a spent window"), (True, "not usable: overage limit reached")):
         text = _main_text(mod, codex=_result(mod, _spent_payload(overage_limit_reached=reached)))
         weekly = _weekly_row(text)
         assert "SPENT" in weekly and "OVER PACE" not in weekly, text
