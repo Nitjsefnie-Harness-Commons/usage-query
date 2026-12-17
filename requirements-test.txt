@@ -1,5 +1,7 @@
 # Test-only toolchain, pinned so a tool release cannot turn CI red on an
-# unchanged commit (same reason as requirements-dev.txt).
+# unchanged commit. Installed without hashes: it is coverage alone, which
+# has its own release cadence, and a hashed and an unhashed file cannot
+# share one pip run. Dependabot's root pip entry watches this file.
 #
 # The SUITE itself needs nothing: it is stdlib unittest driven by
 # run_tests.py, and the package is stdlib-only on purpose. `coverage` is

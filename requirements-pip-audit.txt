@@ -1,1 +1,8 @@
+# pip-audit, installed by the dependency-audit action in
+# .github/workflows/audit.yml. Dependabot's root pip entry
+# (.github/dependabot.yml, directory /) watches this file.
+#
+# Deliberately NOT hash-pinned: hash-pinning pip-audit would pin the
+# transitive tree the audit judges, and a fresh transitive release is
+# what this gate exists to catch.
 pip-audit==2.10.1
