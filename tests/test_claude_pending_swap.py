@@ -25,8 +25,7 @@ def home_files(home):
 
 
 def beta_setup(tmp):
-    return setup(tmp, {"live-token": 10, "beta-token": 40, "beta-new": 55}, {
-        "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new", "expires_in": 3600}})
+    return setup(tmp, {"live-token": 10, "beta-token": 40, "beta-new": 55}, {"beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new", "expires_in": 3600}})
 
 
 def beta_cases(tmp, values):
