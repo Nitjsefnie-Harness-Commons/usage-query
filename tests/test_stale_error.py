@@ -303,7 +303,7 @@ def test_claude_lock_timeout_and_pending_swap_fallbacks_carry_no_error(tmp):
 def test_a_claude_or_kimi_refresh_serves_the_cache_only_when_it_never_reached_the_token_endpoint(tmp):
     expired = {"claude": {"claudeAiOauth": {"accessToken": "at-old", "refreshToken": "rt-old", "expiresAt": 0}}, "kimi": {"access_token": "at-old", "refresh_token": "rt-old", "expires_at": 0}}
     unreachable = urllib.error.URLError(OSError(errno.ENETUNREACH, "Network is unreachable"))
-    sent = (TimeoutError("The read operation timed out"), urllib.error.HTTPError("https://token.invalid/", 400, "Bad Request", {}, None))
+    sent = (TimeoutError("The read operation timed out"), *(urllib.error.HTTPError("https://token.invalid/", code, "Refused", {}, None) for code in (400, 429)))
     for n, (provider, failure) in enumerate([(p, f) for p in expired for f in (unreachable, urllib.error.URLError(TimeoutError("timed out")), *sent)]):
         home = os.path.join(tmp, str(n))
         os.makedirs(home)
@@ -325,7 +325,7 @@ def test_a_claude_or_kimi_refresh_serves_the_cache_only_when_it_never_reached_th
                     assert got["usage"][provider]["_stale_age"] == STALE_FOR and got["usage"][provider]["_stale_error"] == f"URLError: {failure}", (provider, got)
                 else:
                     assert rc == 1 and list(got["errors"]) == [provider] and got["usage"] == {} and (failure in sent or got["errors"][provider] == f"URLError: {failure}"), (provider, failure, seeded, got)
-            assert rig.fetch.call_count == 0, rig.fetch.call_args_list
+            assert rig.fetch.call_count == 0 and "backoff" not in Path(rig.cache).read_text(encoding="utf-8"), (rig.fetch.call_args_list, failure)  # a token-endpoint 429 holds nothing
 
 
 def test_zai_reset_list_read_without_live_carries_no_stale_error(tmp):
