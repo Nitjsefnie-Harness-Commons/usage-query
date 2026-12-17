@@ -42,7 +42,7 @@ def _server(head, trickle=b""):
 
 
 def _head(status, length):
-    return f"HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n".encode()
+    return f"HTTP/1.1 {status}\r\nContent-Length: {length}\r\nLocation: /\r\nConnection: close\r\n\r\n".encode()
 
 
 def test_a_body_reads_whole_up_to_the_cap_and_one_byte_over_is_refused_unread_past_it(tmp):
@@ -63,6 +63,9 @@ def test_a_body_reads_whole_up_to_the_cap_and_one_byte_over_is_refused_unread_pa
                     http.read(response)
                     raise AssertionError(f"{status}: an over-cap body was read")
                 assert inner.length == extra - 1, (status, inner.length)
+    with _server(_head("302 Found", http.MAX_BODY + 100) + b"a" * (http.MAX_BODY + 100)) as url, suppress(http.BodyTooLarge):
+        http.urlopen(url, timeout=5)  # urllib reads a redirect's body before following it
+        raise AssertionError("a redirect's over-cap body was read")
 
 
 def test_trickled_headers_a_trickled_body_and_a_stalled_lookup_fail_at_the_deadline(tmp):
