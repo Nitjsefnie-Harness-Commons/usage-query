@@ -249,7 +249,9 @@ def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=flaky):
         got = mod._codex_rate_limits()
     assert len(calls) == 2 and calls[1] == "Bearer access-token-new" and got["rateLimits"]["limitId"] == "codex"
-    _write_codex_auth(auth, 86400)  # A second 401, after the refresh, is a real failure and is not retried.
+
+    # A second 401, after the refresh, is a real failure and is not retried.
+    _write_codex_auth(auth, 86400)
     always_401 = mock.Mock(side_effect=urllib.error.HTTPError("u", 401, "Unauthorized", {}, None))
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", always_401):
         try:
@@ -290,7 +292,9 @@ def test_codex_without_credentials_is_unconfigured_not_broken(tmp):
         assert "not configured on this machine" in str(exc)
     else:
         raise AssertionError("a machine without Codex reported a Codex failure")
-    auth = os.path.join(tmp, "auth.json")  # An API-key login HAS credentials, but no subscription quota windows.
+
+    # An API-key login HAS credentials, but no subscription quota windows.
+    auth = os.path.join(tmp, "auth.json")
     Path(auth).write_text(json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-placeholder", "tokens": None}), encoding="utf-8")
     mod.CODEX_AUTH = auth
     try:

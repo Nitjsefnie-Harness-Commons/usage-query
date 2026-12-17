@@ -161,25 +161,30 @@ def test_signals_before_the_group_kill_is_armed_or_while_it_runs_still_stop_the_
     assert_child_stopped(helper)
 
 
-def test_a_held_signal_ends_the_query_once_every_disposition_is_restored_and_ones_set_elsewhere_are_kept(tmp):
+def test_a_held_signal_waits_for_every_restore_and_dispositions_set_elsewhere_are_kept(tmp):
     if os.name != "posix":
         _util.skip("signalling this process is POSIX-only")
     mod, _ = setup(tmp, "")
     real, real_signal, got, original = subprocess.Popen.communicate, signal.signal, [], {sig: signal.getsignal(sig) for sig in mod.helper_process.TRAPPED}
-    before = original | {signal.SIGHUP: signal.SIG_IGN, signal.SIGTERM: lambda signum, _frame: got.append(signum)}
+    before = original | {signal.SIGINT: signal.default_int_handler, signal.SIGHUP: signal.SIG_IGN, signal.SIGTERM: lambda signum, _frame: got.append(signum)}  # SIGINT as Python sets it, also when this run inherited it ignored
 
     def popen(*_args, **_kwargs):  # SIGUSR1 while the helper starts, which then fails
         os.kill(os.getpid(), signal.SIGUSR1)
         raise OSError("the helper did not start")
+
+    def communicate(proc, **kwargs):  # signals this process ignores or handles itself, while the group kill is armed
+        os.kill(os.getpid(), signal.SIGHUP)
+        os.kill(os.getpid(), signal.SIGTERM)
+        return real(proc, **kwargs)
 
     def restore(sig, handler):  # SIGUSR1 as SIGINT's disposition is restored, its own still trapped
         if handler is signal.default_int_handler:
             os.kill(os.getpid(), signal.SIGUSR1)
         return real_signal(sig, handler)
     try:
-        real_signal(signal.SIGHUP, before[signal.SIGHUP])
-        real_signal(signal.SIGTERM, before[signal.SIGTERM])  # below, SIGHUP and SIGTERM arrive while the group kill is armed
-        for target, name, fake, restoring, sent in ((subprocess, "Popen", popen, real_signal, []), (subprocess.Popen, "communicate", lambda proc, **kwargs: os.kill(os.getpid(), signal.SIGHUP) or os.kill(os.getpid(), signal.SIGTERM) or real(proc, **kwargs), restore, [signal.SIGTERM])):
+        for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+            real_signal(sig, before[sig])
+        for target, name, fake, restoring, sent in ((subprocess, "Popen", popen, real_signal, []), (subprocess.Popen, "communicate", communicate, restore, [signal.SIGTERM])):
             try:
                 with mock.patch.object(target, name, fake), mock.patch.object(signal, "signal", restoring):
                     mod.query_openrouter()
@@ -197,13 +202,15 @@ def test_a_held_signal_ends_the_query_once_every_disposition_is_restored_and_one
 def test_a_group_already_gone_at_the_kill_still_ends_the_query_in_its_timeout_or_interrupt(tmp):
     if os.name != "posix":
         _util.skip("process groups are POSIX-only")
-    mod, _ = setup(tmp, "import time\ntime.sleep(60)\n")
+    mod, _ = setup(tmp, "import time\ntime.sleep(5)\n")  # short, so a run that skips the kill leaves no helper for long
+    killed = []
     for error, ending in ((ProcessLookupError, KeyboardInterrupt), (PermissionError, KeyboardInterrupt), (ProcessLookupError, subprocess.TimeoutExpired("helper", 5)), (PermissionError, subprocess.TimeoutExpired("helper", 5))):
         def killpg(pgid, sig, error=error, real=os.killpg):  # the kill finds the group gone, as macOS answers (EPERM) for an all-zombie one
-            real(pgid, sig)
+            killed.append(real(pgid, sig) or os.waitpid(pgid, 0)[0])  # reaped here, as after an interrupt Popen waits only 0.25 s for it
             raise error
         with mock.patch.object(os, "killpg", killpg), mock.patch.object(subprocess.Popen, "communicate", side_effect=ending), suppress(KeyboardInterrupt):
             assert "TimeoutExpired" in json.loads(run(mod, "--json")[1])["errors"]["openrouter"], error  # or the interrupt propagates
+    assert len(killed) == 4, killed
 
 
 def test_invalid_json_or_balance_is_an_error(tmp):
