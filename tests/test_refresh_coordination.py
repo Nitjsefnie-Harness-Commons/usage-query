@@ -232,9 +232,9 @@ def test_live_pair_refreshes_only_under_claude_codes_lock(tmp):
             def held(current=current, legacy=legacy, case=case):
                 assert current.is_dir() and legacy.is_dir(), f"{case}: POST outside Claude Code's lock"
 
-            with posting(http, held), on_lock_entry(mod, accounts, 2 if case == "made-live-stash" else 0, lambda a, live=Path(mod.CLAUDE_CRED): swap(a, "beta") or credentials(live, "live-token", stale=True)):
+            with posting(http, held), on_lock_entry(mod, accounts, 2 if case == "made-live-stash" else 0, lambda a, live=Path(mod.CLAUDE_CRED): swap(a, "beta") or credentials(live, "live-token", stale=True)), mock.patch.object(mod, "_claude_refresh_stash", wraps=mod._claude_refresh_stash) as stash:
                 assert mod._claude_access_token(path, {}) == "new-access", case
-            assert http.calls == [("refresh", "live-token-refresh")], (case, http.calls)
+            assert http.calls == [("refresh", "live-token-refresh")] and stash.call_count == (case == "made-live-stash"), (case, http.calls, stash.call_count)
             assert not current.exists() and not legacy.exists(), case
             stored = json.loads(Path(mod.CLAUDE_CRED).read_text(encoding="utf-8"))
             assert stored["claudeAiOauth"]["refreshToken"] == "new-refresh", case

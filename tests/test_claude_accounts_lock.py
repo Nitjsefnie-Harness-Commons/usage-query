@@ -73,13 +73,13 @@ def query(mod, accounts, name, errors):
 SWITCHED = "the Claude account changed during the reading"
 
 
-def switch_error(run, *args, **kwargs):
-    """The message of the RuntimeError `run(*args, **kwargs)` raises; a run that returns fails."""
+def switch_error(run, *args, case="a switched run", **kwargs):
+    """The message of the RuntimeError `run(*args, **kwargs)` raises; a run that returns fails, named as `case`."""
     try:
         got = run(*args, **kwargs)
     except RuntimeError as exc:
         return str(exc)
-    raise AssertionError(f"a switched run reported {got}")
+    raise AssertionError(f"{case} reported {got}")
 
 
 def assert_new_pair(path):

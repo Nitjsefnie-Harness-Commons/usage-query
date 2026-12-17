@@ -74,7 +74,7 @@ def test_a_failed_probe_waits_one_cache_ttl_and_a_success_clears_the_backoff(tmp
     got, get, record = step(lambda *_: PAYLOAD, lambda r: {"fetched_at": 0, "backoff": {**r["backoff"], "until": 0}, "probe_failed_at": time.time()})
     assert get.call_count == 1 and "_stale_error" not in got and not {"backoff", "probe_failed_at"} & set(record), (got, record)
     json.dump({"backoff": {"streak": 1, "until": time.time() + 300}}, open(cache, "w", encoding="utf-8"))  # nothing cached: a failed probe raises the hold
-    assert "backing off" in switch_error(query, mod, cache, cred, hold, probe=throttled())
+    assert "backing off" in switch_error(query, mod, cache, cred, hold, probe=throttled(), case="a failed probe with nothing cached")
 
 
 def test_a_lost_limits_list_is_read_from_the_same_accounts_other_cache_or_marked_unread(tmp):
