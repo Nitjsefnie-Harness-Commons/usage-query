@@ -143,7 +143,6 @@ def test_a_failed_fetch_served_from_cache_carries_the_error(tmp):
             got = json.loads(raw)
             assert rc == 1 and got["errors"] == {rig.provider: rig.error}, (record, got)
             assert got["usage"] == {}, got
-
         rig.seed()
         rc, entry, errors, err = rig.entry()
         assert entry["_stale_age"] == STALE_FOR, entry
@@ -153,7 +152,6 @@ def test_a_failed_fetch_served_from_cache_carries_the_error(tmp):
         rc, cell, _, err = rig.cell()
         assert cell == f"{rig.display} (cached {STALE_FOR}s; refresh failed: {rig.error})", cell
         assert rc == 0 and err == "", (rc, err)
-
     _each(tmp, check)
 
 
@@ -170,7 +168,6 @@ def test_a_fresh_live_read_carries_neither_stale_field(tmp):
             rc, cell, text, _ = rig.cell()
             assert cell == rig.display, cell
             assert "refresh failed" not in text and "cached" not in text, text
-
     _each(tmp, check)
 
 
@@ -191,7 +188,6 @@ def test_cache_hits_and_refresh_failures_at_the_ttl_boundary(tmp):
         assert rig.fetch.call_count >= 1
         assert entry["_stale_age"] == rig.ttl + 1, entry
         assert entry["_stale_error"] == rig.error, entry
-
     _each(tmp, check)
 
 
@@ -219,7 +215,6 @@ def test_non_finite_cached_windows_are_provider_errors(tmp):
         else:
             data["data"]["limits"][0].update(percentage="NaN", nextResetTime=None)
         assert_error(rig)
-
     _each(tmp, check)
 
 
