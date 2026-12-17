@@ -29,14 +29,14 @@ def _resolve(host, port, deadline):
     def lookup():
         try:
             found.append(socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM))
-        except OSError as exc:
+        except Exception as exc:
             found.append(exc)
     worker = threading.Thread(target=lookup, daemon=True)
     worker.start()
     worker.join(_remaining(deadline))
     if not found:
         raise TimeoutError(f"name lookup of {host} passed the request deadline")
-    if isinstance(found[0], OSError):
+    if isinstance(found[0], Exception):
         raise found[0]
     return found[0]
 
