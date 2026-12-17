@@ -120,7 +120,7 @@ def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
         _util.skip("signalling this process is POSIX-only")
     mod, helper = setup(tmp, SPAWNER)
     mod.TIMEOUT = 60  # beyond signal_once_started's deadline, so a slow start is never mistaken for the helper timing out
-    for sig, raised in ((signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, SystemExit), (signal.SIGHUP, SystemExit), (signal.SIGQUIT, SystemExit), (signal.SIGUSR1, SystemExit)):
+    for sig, raised in ((signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, SystemExit), (signal.SIGHUP, SystemExit), (signal.SIGQUIT, SystemExit), (signal.SIGUSR1, SystemExit), *((getattr(signal, name), SystemExit) for name in ("SIGPWR", "SIGSTKFLT", "SIGPOLL", "SIGRTMIN", "SIGRTMAX") if hasattr(signal, name))):
         (helper.parent / "started").unlink(missing_ok=True)
         (sender := threading.Thread(target=signal_once_started, args=(helper, sig, ended := threading.Event()))).start()
         try:
@@ -134,11 +134,11 @@ def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
         assert_child_stopped(helper)
 
 
-def test_signal_before_the_group_kill_is_armed_still_stops_the_helper(tmp):
+def test_signals_before_the_group_kill_is_armed_or_while_it_runs_still_stop_the_helper(tmp):
     if os.name != "posix":
         _util.skip("signalling this process is POSIX-only")
     mod, helper = setup(tmp, SPAWNER)
-    real, sent = os.read, []
+    real, real_killpg, sent, killed = os.read, os.killpg, [], []
 
     def read(fd, size):  # Popen's first read returns once the helper has exec'd, before Popen returns and the group kill is armed
         data = real(fd, size)
@@ -146,12 +146,16 @@ def test_signal_before_the_group_kill_is_armed_still_stops_the_helper(tmp):
             sent.append(wait_for_start(helper))
             os.kill(os.getpid(), signal.SIGTERM)
         return data
-    with mock.patch.object(os, "read", read):
+
+    def killpg(pgid, sig):  # a second signal while the first is handled, which must not skip this kill
+        os.kill(os.getpid(), signal.SIGUSR1)
+        killed.append(real_killpg(pgid, sig))
+    with mock.patch.object(os, "read", read), mock.patch.object(os, "killpg", killpg):
         try:
             run(mod)
             raise AssertionError("SIGTERM did not end the query")
-        except SystemExit as stop:
-            assert stop.code == 128 + signal.SIGTERM, stop
+        except SystemExit as stop:  # the second signal, raised once the kill and the restore are done
+            assert (stop.code, killed, signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGUSR1)) == (128 + signal.SIGUSR1, [None], signal.SIG_DFL, signal.SIG_DFL), (stop, killed)
     assert_child_stopped(helper)
 
 
