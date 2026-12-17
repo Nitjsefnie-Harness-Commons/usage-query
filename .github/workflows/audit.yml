@@ -1,125 +1,42 @@
 name: audit
-
-# Dependency vulnerability gate: pip-audit resolves each requirements file
-# to its full transitive tree and checks every resolved version against the
-# PyPI advisory database and OSV.
-#
-# There is NO backend/requirements.txt here: the runtime is pure stdlib,
-# with zero third-party imports. So this gate covers the toolchain — the
-# lint, type-check and coverage pins — which is a smaller surface than the
-# sibling repos have but not an empty one: those tools run in CI with the
-# repository token, and a compromised one is a supply-chain problem even
-# though it never ships.
-#
-# Resolution is still the point rather than reading the pinned lines: a
-# linter drags in a dependency tree of its own, and that is where an
-# advisory lands.
-#
-# WHY THE CRON IS THE IMPORTANT TRIGGER. Every other gate answers
-# "did this commit break something", so push is the natural trigger.
-# This one answers "is a version we froze months ago still safe", and that
-# answer changes when a stranger publishes an advisory, with no commit here
-# to hang it on. A push-only audit would report clean forever on an
-# abandoned branch. The call from ci-gate.yml is the lesser half: it
-# catches a bad pin at the moment it is introduced, while the diff is on
-# screen.
-#
-# This gate FAILS the build rather than filing an advisory, which is the
-# same stance as lint and types: a red gate that a human must look at beats
-# a notification that accumulates unread. When a fix genuinely is not
-# available yet, add the advisory to --ignore-vuln below WITH a comment
-# saying why and what would clear it — never silence the whole gate.
-
 on:
-  workflow_call:
+  push:
+  pull_request:
   schedule:
     - cron: '12 4 * * *'
   workflow_dispatch:
-
+  workflow_call:
 permissions:
   contents: read
-
 concurrency:
-  group: ${{ github.workflow == 'audit' && format('audit-{0}', github.ref) || format('audit-called-{0}', github.run_id) }}
+  group: ${{ github.workflow == 'audit' && format('audit-{0}', github.event_name == 'push' && github.sha || github.ref) || format('audit-called-{0}', github.run_id) }}
   cancel-in-progress: true
-
 jobs:
   pip-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Nothing in this workflow pushes. Leaving the job token in
-          # .git/config lets any later step — or anything a dependency
-          # pulls in — reuse it.
           persist-credentials: false
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-          cache: pip
-
-      - name: Install pip-audit
-        run: |
-          python -m pip install --upgrade pip
-          pip install pip-audit==2.10.1
-
       - name: Audit dependencies
-        # Both requirements files in one invocation so a package
-        # constrained by two of them is resolved once, consistently — the
-        # same way an install would see it.
-        #
-        # No --ignore-vuln entries at present. Each one added here must
-        # carry a comment naming the advisory, why it is not fixable, and
-        # what would let it be removed.
-        #
-        # THE RETRY IS NARROW ON PURPOSE. pip-audit resolves against PyPI
-        # and the advisory database over the network, and a reset
-        # connection produces the same exit status as a real finding. A
-        # blanket `retry 3` would therefore re-run a genuine vulnerability
-        # three times before reporting it, and — worse — a gate that goes
-        # red for reasons unrelated to its subject is one people learn to
-        # ignore. So this retries ONLY transport/service failures —
-        # connection errors, could-not-connect, SSLError, HTTP 5xx,
-        # rate-limited 429 (the sole retried 4xx, checked before the other
-        # 4xx responses, which exit immediately) and a ServiceError
-        # exception — and reports anything else immediately and verbatim.
-        run: |
-          for attempt in 1 2 3; do
-            if pip-audit \
-                 --progress-spinner off \
-                 --requirement requirements-dev.txt \
-                 --requirement requirements-test.txt \
-                 > audit.out 2>&1; then
-              cat audit.out
-              exit 0
-            fi
-
-            if grep -qiE '4[0-9][0-9] Client Error' audit.out \
-                && ! grep -qiE '429 (Client Error|Too Many Requests)' audit.out; then
-              echo "pip-audit failed with a non-retryable 4xx client error:" >&2
-              cat audit.out >&2
-              exit 1
-            fi
-
-            if grep -qiE 'connection (aborted|reset|error)|read timed out|temporary failure in name resolution' audit.out \
-                || grep -qiE 'Could not connect to (PyPI|OSV).*vulnerability feed' audit.out \
-                || grep -qiE '(^|[[:space:]])[[:alnum:]_.]*SSLError:' audit.out \
-                || grep -qiE '5[0-9][0-9] Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|429 (Client Error|Too Many Requests)' audit.out \
-                || grep -qiE '(^|[[:space:]])(pip_audit\._service\.interface\.)?ServiceError:' audit.out; then
-              echo "attempt $attempt: transport/service failure, retrying"
-              tail -n 5 audit.out
-              sleep $(( attempt * 15 ))
-              continue
-            fi
-
-            echo "pip-audit reported findings:" >&2
-            cat audit.out >&2
-            exit 1
-          done
-
-          echo "pip-audit exhausted 3 attempts after a transport/service failure:" >&2
-          cat audit.out >&2
-          exit 1
+        uses: Nitjsefnie-Actions/dependency-audit@afd328c7470f02cf263f735066b78982739f24dd # v1.1.2
+        with:
+          manifests: 'requirements-dev.txt requirements-test.txt'
+          pip-audit-requirements: 'requirements-pip-audit.txt'
+          python-version: '3.15'
+          only-binary: 'false'
+          require-hashes: 'false'
+          install-retry: 'none'
+          audit-options: ''
+          retry-on: 'transport-and-service'
+          audit-retry: 'three-attempts'
+          project: 'false'
+          pyproject-extras: 'false'
+          local-version-manifest: ''
+          sdist-wheels: ''
+          sdist-wheels-for: ''
+          ignore-vulns: ''
+          ecosystems: 'python'
+          node-version: '24.24.0'
+          pnpm-version: '12.23.0'

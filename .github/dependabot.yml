@@ -11,7 +11,7 @@
 
 version: 2
 updates:
-  # requirements-dev.txt (lint/types), requirements-test.txt (coverage).
+  # requirements-{dev,test,pip-audit}.txt: lint/types, coverage, audit.
   # No runtime entry: the package is stdlib-only on purpose.
   - package-ecosystem: pip
     directory: "/"
