@@ -1,4 +1,5 @@
 """Provider HTTP requests bounded by a total deadline and a body byte cap."""
+import errno
 import functools
 import http.client
 import io
@@ -7,6 +8,7 @@ import socket
 import ssl
 import threading
 import time
+import urllib.error
 import urllib.request
 
 MAX_BODY = 1048576
@@ -155,6 +157,17 @@ def read(response):
         if len(body) > MAX_BODY:
             raise BodyTooLarge(f"response body over {MAX_BODY} bytes")
     return bytes(body)
+
+
+_UNREACHABLE = {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN}
+
+
+def never_sent(error) -> bool:
+    """urllib wraps only lookup, connect, TLS and send failures in URLError; a response-read timeout stays bare."""
+    if isinstance(error, urllib.error.HTTPError) or not isinstance(error, urllib.error.URLError):
+        return False
+    reason = error.reason
+    return isinstance(reason, (TimeoutError, socket.gaierror, ConnectionRefusedError)) or (isinstance(reason, OSError) and reason.errno in _UNREACHABLE)
 
 
 def load_json(request, timeout):
