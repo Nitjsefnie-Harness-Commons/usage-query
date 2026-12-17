@@ -5,7 +5,7 @@
   "schema_version": 1,
   "baseline": {
     "tests/test_refresh_coordination.py": 730,
-    "tests/test_usage_query_behavior.py": 550,
+    "tests/test_usage_query_behavior.py": 549,
     "usage_query_lib/query.py": 2431
   }
 }
