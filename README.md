@@ -278,6 +278,11 @@ under the top-level `openrouter` key, for example
 adds `OpenRouter balance $3.36`. An absent helper adds nothing. A failed helper
 adds one `errors.openrouter` entry and no balance. Account or helper errors
 make the command exit nonzero; `--quiet` suppresses their text error lines.
+On POSIX, a terminating signal sent to usage-query while the helper runs also
+stops the helper and the processes it started. Two kinds are left alone:
+SIGKILL, which cannot be caught, so the helper outlives a SIGKILL of
+usage-query's group; and the fault signals (SIGSEGV, SIGBUS, SIGFPE, SIGILL,
+SIGABRT, SIGTRAP, SIGSYS), which report a fault in usage-query itself.
 
 The z.ai provider resolves its API key the way the bundle's `spawn_zai`
 launchers do — `$ZAI_API_KEY`, then `~/.config/claude-zai/api-key`, then the
