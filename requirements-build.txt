@@ -1,10 +1,5 @@
-# The build backend and `build`, for the wheel job and the coverage job in
-# .github/workflows/tests.yml and for .github/workflows/release.yml,
-# installed with --require-hashes --only-binary=:all: and followed by
-# --no-isolation / --no-build-isolation, so no unpinned backend is
-# fetched. pyproject.toml's setuptools>=68 stays the floor for a source
-# build. Dependabot's root pip entry (.github/dependabot.yml, directory /)
-# watches this file.
+# The build backend for tests.yml and release.yml, installed with
+# --require-hashes and used with --no-isolation.
 
 build==1.6.1 \
     --hash=sha256:51cc11666391ab6f092070437ac747002ff46f3e4113a3622177ee6b488bfc53 \
