@@ -80,7 +80,6 @@ def contend(call, count=2):
         else:
             with out:
                 results.append(value)
-
     threads = [threading.Thread(target=worker) for _ in range(count)]
     for thread in threads:
         thread.start()
@@ -124,7 +123,6 @@ def test_codex_contenders_spend_the_refresh_token_once(tmp):
     def get(url, headers):
         used.append(headers["Authorization"])
         return _wham_payload()
-
     with mock.patch(_util.URLOPEN, side_effect=endpoint), mock.patch.object(mod, "_get_retry", side_effect=get), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
         results, errors = contend(mod._codex_rate_limits)
     assert errors == [], errors
@@ -148,7 +146,6 @@ def test_claude_stash_contenders_spend_the_refresh_token_once(tmp):
 
         def locked():
             assert (accounts / ".lock").exists(), "stash refresh POST ran without the accounts lock"
-
         endpoint = claude_endpoint(locked)
         # Both contenders pass the first (briefly locked) snapshot with the
         # stale pair before either takes the stash lock, so the loser's only
@@ -159,7 +156,6 @@ def test_claude_stash_contenders_spend_the_refresh_token_once(tmp):
         def route(*args):
             both_stale.wait(WAIT)
             return real_route(*args)
-
         with mock.patch(_util.URLOPEN, side_effect=endpoint), mock.patch.object(mod, "_claude_refresh_stash", side_effect=route), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
             results, errors = contend(lambda: mod._claude_access_token(stash, {}))
         assert errors == [], errors
@@ -193,7 +189,6 @@ def test_a_claude_stash_refresh_lock_keeps_its_mtime_fresh_across_the_request(tm
         def slow_endpoint(req, timeout=None):
             assert aged_then_touched(accounts / ".lock"), "held accounts lock aged toward reclaim"
             return endpoint(req)
-
         with mock.patch(_util.URLOPEN, side_effect=slow_endpoint), mock.patch.object(mod.locks, "LOCK_HEARTBEAT", 0.01):
             assert mod._claude_access_token(str(accounts / "beta.json"), {}) == "beta-new"
         assert not (accounts / ".lock").exists()
@@ -231,7 +226,6 @@ def test_live_pair_refreshes_only_under_claude_codes_lock(tmp):
 
             def held(current=current, legacy=legacy, case=case):
                 assert current.is_dir() and legacy.is_dir(), f"{case}: POST outside Claude Code's lock"
-
             with posting(http, held), on_lock_entry(mod, accounts, 2 if case == "made-live-stash" else 0, lambda a, live=Path(mod.CLAUDE_CRED): swap(a, "beta") or credentials(live, "live-token", stale=True)), mock.patch.object(mod, "_claude_refresh_stash", wraps=mod._claude_refresh_stash) as stash:
                 assert mod._claude_access_token(path, {}) == "new-access", case
             assert http.calls == [("refresh", "live-token-refresh")] and stash.call_count == (case == "made-live-stash"), (case, http.calls, stash.call_count)
@@ -249,7 +243,6 @@ def started(call):
             out["token"] = call()
         except Exception as exc:  # noqa: BLE001
             out["error"] = f"{type(exc).__name__}: {exc}"
-
     thread = threading.Thread(target=worker)
     thread.start()
     return thread, out
@@ -338,7 +331,6 @@ def test_an_unusable_legacy_lock_is_skipped_as_claude_code_skips_it(tmp):
 
         def held():
             assert current.is_dir() and not legacy.exists()
-
         with posting(http, held), mock.patch.object(mod.os, "mkdir", side_effect=mkdir), mock.patch.object(mod.time, "sleep", side_effect=AssertionError("waited on an unusable legacy lock")):
             assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
         assert http.calls == [("refresh", "live-token-refresh")]
@@ -355,7 +347,6 @@ def test_a_held_claude_code_lock_times_out_without_a_refresh(tmp):
 
         def sleep(seconds):
             clock[0] += seconds
-
         with mock.patch.object(mod.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(mod.time, "sleep", side_effect=sleep):
             try:
                 mod._claude_access_token(mod.CLAUDE_CRED, {})
@@ -377,7 +368,6 @@ def test_claude_codes_lock_keeps_its_mtime_fresh_across_the_request(tmp):
         def renewed():
             assert aged_then_touched(*locks), "Claude Code's lock aged toward its 60 s reclaim"
             assert aged_then_touched(accounts / ".lock"), "the accounts lock aged toward its 30 s reclaim"
-
         with posting(http, renewed), mock.patch.object(mod.locks, "LOCK_HEARTBEAT", 0.01):
             assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
 
@@ -441,7 +431,6 @@ def test_a_failed_write_logs_write_failed_not_ok(tmp):
                 if os.path.normpath(dst) == os.path.normpath(path):
                     raise OSError("disk full")
                 return real_replace(src, dst)
-
             with mock.patch.object(mod.os, "replace", side_effect=replace):
                 try:
                     mod._claude_access_token(path, {})
@@ -476,14 +465,12 @@ def test_live_write_keeps_what_another_writer_added_after_our_read(tmp):
             data = live_oauth(mod)
             data["mcpOAuth"] = {"server": {"accessToken": "mcp-token"}}
             Path(mod.CLAUDE_CRED).write_text(json.dumps(data), encoding="utf-8")
-
         real_replace = os.replace
 
         def replace(src, dst):
             if Path(dst) == Path(mod.CLAUDE_CRED):
                 assert storage.is_dir(), "live write outside Claude Code's storage lock"
             return real_replace(src, dst)
-
         with posting(http, other_writer), mock.patch.object(mod.os, "replace", side_effect=replace):
             assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
         data = live_oauth(mod)
@@ -502,7 +489,6 @@ def test_live_write_saves_to_the_stash_when_a_newer_pair_is_stored(tmp):
 
         def other_login():
             credentials(Path(mod.CLAUDE_CRED), "other-login")
-
         with posting(http, other_login):
             assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
         assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "other-login-refresh"
@@ -519,7 +505,6 @@ def test_live_write_is_skipped_and_logged_when_no_stash_knows_the_account(tmp):
 
         def other_login():
             credentials(Path(mod.CLAUDE_CRED), "other-login")
-
         with posting(http, other_login):
             assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
         assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "other-login-refresh"
@@ -536,7 +521,6 @@ def test_live_write_proceeds_when_the_stored_refresh_token_is_empty(tmp):
             data = live_oauth(mod)
             data["claudeAiOauth"]["refreshToken"] = ""
             Path(mod.CLAUDE_CRED).write_text(json.dumps(data), encoding="utf-8")
-
         with posting(http, emptied):
             assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
         assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "new-refresh"
@@ -588,7 +572,6 @@ def test_a_logout_during_the_post_is_not_undone(tmp):
 def test_the_unlocked_fallback_refuses_what_the_locked_write_refuses(tmp):
     def newer_pair(mod):
         return lambda: credentials(Path(mod.CLAUDE_CRED), "other-login")
-
     for case in ("newer", "entry", "file"):
         home = os.path.join(tmp, case)
         os.makedirs(home)
@@ -601,7 +584,6 @@ def test_the_unlocked_fallback_refuses_what_the_locked_write_refuses(tmp):
             def during_post(change=change, storage=storage):
                 storage.mkdir()
                 change()
-
             monotonic, sleep = fake_clock()
             errors = {}
             with posting(http, during_post), mock.patch.object(mod.time, "monotonic", side_effect=monotonic), mock.patch.object(mod.time, "sleep", side_effect=sleep):
@@ -693,7 +675,6 @@ def test_a_swap_cannot_hand_a_live_refreshs_token_to_a_stash_refresh(tmp):
             if not swapper:
                 swapper["started"] = True
                 swapper["thread"], swapper["out"] = started(swap_then_refresh_stash)
-
         endpoint.check = on_post
         with mock.patch(_util.URLOPEN, side_effect=endpoint), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
             live, live_out = started(lambda: mod._claude_access_token(mod.CLAUDE_CRED, {}))
@@ -729,7 +710,6 @@ def fake_clock():
 
     def sleep(seconds):
         clock[0] += seconds
-
     return (lambda: clock[0]), sleep
 
 
