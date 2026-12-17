@@ -1,4 +1,5 @@
 """usage-query's own runs hold a lock one at a time and release only what they still hold."""
+import errno
 import itertools
 import os
 import sys
@@ -147,6 +148,20 @@ def test_a_lock_directory_released_between_mkdir_and_stat_is_taken(tmp):
     with mock.patch.object(os, "stat", side_effect=stat):
         assert mod.locks.mkdir_lock(path, 60) is True
     assert released and os.path.isdir(path)
+
+
+def test_a_lock_taken_only_in_part_is_released_at_once(tmp):
+    mod, path, made = _util.load(QUERY, "locks_partial"), os.path.join(tmp, ".lock"), os.path.join(tmp, "made.lock")
+    os.mkdir(made)
+
+    def full(fd, *args, **kwargs):
+        os.close(fd)
+        raise OSError(errno.ENOSPC, "No space left on device")
+    with mock.patch.object(os, "fdopen", side_effect=full), suppress(OSError), mod.locks.exclusive_lock(path, "full"):
+        raise AssertionError("held a lock whose owner was never written")
+    with suppress(FileNotFoundError), mod.locks.held_dirs(os.path.join(tmp, "gone.lock"), made):
+        raise AssertionError("held a lock directory that is gone")
+    assert not os.path.exists(path) and not os.path.exists(made), "a lock this run made was left for the stale reclaim"
 
 
 if __name__ == "__main__":
