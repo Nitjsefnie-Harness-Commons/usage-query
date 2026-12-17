@@ -2,8 +2,8 @@ name: ci gate
 
 # One workflow calls every gate so one check, `aggregate`, can be required:
 # a gate with its own path filter reports nothing on a commit it skips.
-# classify skips code checks for docs-only changes and actionlint unless
-# a workflow or dependabot.yml changed. Secrets can appear in any file.
+# classify skips code checks for docs-only changes and actionlint unless a
+# workflow, dependabot.yml or the zizmor pin changed. Secrets: any file.
 
 on:
   pull_request:
@@ -72,7 +72,7 @@ jobs:
           for path in "${paths[@]}"; do
             echo "changed: $path"
             case "$path" in *.md|LICENSE|.gitignore) ;; *) docs_only=false ;; esac
-            case "$path" in .github/workflows/*|.github/dependabot.yml) workflows=true ;; esac
+            case "$path" in .github/workflows/*|.github/dependabot.yml|requirements-zizmor.txt) workflows=true ;; esac
           done
           echo "docs_only=$docs_only workflows=$workflows"
           { echo "docs_only=$docs_only"; echo "workflows=$workflows"; } >> "$GITHUB_OUTPUT"
