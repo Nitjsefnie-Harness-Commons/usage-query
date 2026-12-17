@@ -5,13 +5,14 @@ import subprocess
 import sys
 import threading
 from contextlib import suppress
+from typing import NoReturn
 
 # Default action: end the process. SIGPOLL is Linux's SIGIO, which macOS ignores
 TRAPPED = (*(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGUSR1", "SIGUSR2", "SIGALRM", "SIGVTALRM", "SIGPROF", "SIGXCPU", "SIGPWR", "SIGSTKFLT", "SIGPOLL") if hasattr(signal, name)),
            *range(getattr(signal, "SIGRTMIN", 0), getattr(signal, "SIGRTMAX", -1) + 1))
 
 
-def _stop(signum: int):
+def _stop(signum: int) -> NoReturn:
     if signum == signal.SIGINT:
         raise KeyboardInterrupt
     sys.exit(128 + signum)
@@ -25,9 +26,11 @@ def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
             _stop(signum)
         pending.append(signum)  # raised now, it would skip the kill or a restore
     traps = TRAPPED if posix and threading.current_thread() is threading.main_thread() else ()
-    saved = {sig: signal.signal(sig, trap) for sig in traps
-             if signal.getsignal(sig) == (signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL)}
+    saved = {}
     try:
+        for sig in traps:
+            if signal.getsignal(sig) == (signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL):
+                saved[sig] = signal.signal(sig, trap)
         with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               text=True, start_new_session=posix) as proc:
             try:
