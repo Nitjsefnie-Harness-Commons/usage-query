@@ -73,10 +73,7 @@ def test_reset_rendering_handles_inactive_and_unknown_length_windows(tmp):
     reset = "2026-01-01T03:00:00+00:00"
     assert mod._pace_pct(reset, None) is None
     assert mod._recover_dur(reset, None, 80.0) is None
-    rows = mod._table_rows("Kimi", {
-        "five_hour": {"pct": 80.0, "pace_pct": None, "recover_in": None,
-                       "resets_at": label, "resets_in": duration},
-    })
+    rows = mod._table_rows("Kimi", {"five_hour": {"pct": 80.0, "pace_pct": None, "recover_in": None, "resets_at": label, "resets_in": duration}})
     assert rows[0][3] == "—" and rows[0][4] == label and rows[0][5] == "—"
 
 
@@ -85,11 +82,7 @@ def test_table_output_contains_rows_for_multiple_providers(tmp):
     mod = _load()
     rows = []
     for account, used in (("Claude", 20), ("Kimi", 40), ("Codex", 60)):
-        rows.extend(mod._table_rows(account, {
-            "five_hour": {"pct": used, "pace_pct": 50,
-                          "recover_in": None, "resets_at": "reset",
-                          "resets_in": "1h"},
-        }))
+        rows.extend(mod._table_rows(account, {"five_hour": {"pct": used, "pace_pct": 50, "recover_in": None, "resets_at": "reset", "resets_in": "1h"}}))
     output = mod._render_table(rows)
     assert output.splitlines()[0].startswith("account")
     for account in ("Claude", "Kimi", "Codex"):
@@ -106,10 +99,7 @@ def _assert_provider_selection(mod, flag, selected):
         calls[name] = calls.get(name, 0) + 1
         return {"five_hour": {"pct": 1}}
 
-    with mock.patch.object(mod, "query_claude", side_effect=lambda **_kwargs: result("claude")), \
-            mock.patch.object(mod, "query_kimi", side_effect=lambda: result("kimi")), \
-            mock.patch.object(mod, "query_codex", side_effect=lambda: result("codex")), \
-            mock.patch.object(mod, "query_zai", side_effect=lambda: result("zai")):
+    with mock.patch.object(mod, "query_claude", side_effect=lambda **_kwargs: result("claude")), mock.patch.object(mod, "query_kimi", side_effect=lambda: result("kimi")), mock.patch.object(mod, "query_codex", side_effect=lambda: result("codex")), mock.patch.object(mod, "query_zai", side_effect=lambda: result("zai")):
         output = io.StringIO()
         with redirect_stdout(output):
             rc = mod.main([flag, "--json"])
@@ -131,12 +121,7 @@ def test_an_uninstalled_provider_is_skipped_not_reported_as_an_error(tmp):
     del tmp
     mod = _load()
     absent = mod.ProviderNotConfigured("Kimi is not configured on this machine")
-    with mock.patch.object(mod, "query_claude",
-                           side_effect=lambda **_kwargs: {"five_hour": {"pct": 1}}), \
-            mock.patch.object(mod, "query_kimi", side_effect=absent), \
-            mock.patch.object(mod, "query_codex",
-                              side_effect=lambda: {"five_hour": {"pct": 2}}), \
-            mock.patch.object(mod, "query_zai", side_effect=absent):
+    with mock.patch.object(mod, "query_claude", side_effect=lambda **_kwargs: {"five_hour": {"pct": 1}}), mock.patch.object(mod, "query_kimi", side_effect=absent), mock.patch.object(mod, "query_codex", side_effect=lambda: {"five_hour": {"pct": 2}}), mock.patch.object(mod, "query_zai", side_effect=absent):
         output, errs = io.StringIO(), io.StringIO()
         with redirect_stdout(output), redirect_stderr(errs):
             rc = mod.main(["--json"])
@@ -197,24 +182,11 @@ def _zai_envelope():
     def ms(dt):
         return int(dt.timestamp() * 1000)
 
-    return {"code": 200, "msg": "Operation successful", "success": True,
-            "data": {"level": "lite", "limits": [
-                {"type": "CREDIT_LIMIT", "unit": 3, "number": 5,
-                 "usage": 2000, "currentValue": 26, "remaining": 1973,
-                 "percentage": 1,
-                 "nextResetTime": ms(datetime(2026, 8, 28, 15, 0,
-                                              tzinfo=timezone.utc))},
-                {"type": "CREDIT_LIMIT", "unit": 6, "number": 1,
-                 "usage": 10000, "currentValue": 52, "remaining": 9948,
-                 "percentage": 2,
-                 "nextResetTime": ms(datetime(2026, 9, 1, 12, 0,
-                                              tzinfo=timezone.utc))},
-                {"type": "CREDIT_LIMIT", "unit": 4, "number": 30,
-                 "usage": 1000, "currentValue": 5, "remaining": 995,
-                 "percentage": 1,
-                 "nextResetTime": ms(datetime(2026, 8, 28, 18, 0,
-                                              tzinfo=timezone.utc))},
-            ]}}
+    return {"code": 200, "msg": "Operation successful", "success": True, "data": {"level": "lite", "limits": [
+        {"type": "CREDIT_LIMIT", "unit": 3, "number": 5, "usage": 2000, "currentValue": 26, "remaining": 1973, "percentage": 1, "nextResetTime": ms(datetime(2026, 8, 28, 15, 0, tzinfo=timezone.utc))},
+        {"type": "CREDIT_LIMIT", "unit": 6, "number": 1, "usage": 10000, "currentValue": 52, "remaining": 9948, "percentage": 2, "nextResetTime": ms(datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc))},
+        {"type": "CREDIT_LIMIT", "unit": 4, "number": 30, "usage": 1000, "currentValue": 5, "remaining": 995, "percentage": 1, "nextResetTime": ms(datetime(2026, 8, 28, 18, 0, tzinfo=timezone.utc))},
+    ]}}
 
 
 def test_zai_normalization_keys_windows_plan_and_scoped_extras(tmp):
@@ -235,13 +207,8 @@ def test_zai_normalization_keys_windows_plan_and_scoped_extras(tmp):
 def test_zai_peak_note_follows_the_published_window(tmp):
     del tmp
     mod = _load()
-    cases = [
-        (datetime(2026, 1, 5, 7, 0, tzinfo=timezone.utc), "peak 1x"),
-        (datetime(2026, 1, 5, 9, 59, tzinfo=timezone.utc), "peak 1x"),
-        (datetime(2026, 1, 5, 10, 0, tzinfo=timezone.utc), "off-peak 0.5x"),
-        (datetime(2026, 1, 5, 5, 59, tzinfo=timezone.utc), "off-peak 0.5x"),
-        (datetime(2026, 1, 10, 15, 0, tzinfo=timezone.utc), "off-peak 0.5x"),
-    ]
+    cases = [(datetime(2026, 1, 5, 7, 0, tzinfo=timezone.utc), "peak 1x"), (datetime(2026, 1, 5, 9, 59, tzinfo=timezone.utc), "peak 1x"), (datetime(2026, 1, 5, 10, 0, tzinfo=timezone.utc), "off-peak 0.5x"),
+             (datetime(2026, 1, 5, 5, 59, tzinfo=timezone.utc), "off-peak 0.5x"), (datetime(2026, 1, 10, 15, 0, tzinfo=timezone.utc), "off-peak 0.5x")]
     for moment, expected in cases:
         with _frozen_clock(mod, moment):
             assert mod._zai_peak_note() == expected, moment.isoformat()
@@ -250,24 +217,9 @@ def test_zai_peak_note_follows_the_published_window(tmp):
 def test_zai_human_and_json_output_include_billing_schedule(tmp):
     del tmp
     mod = _load()
-    billing = {
-        "state": "off-peak",
-        "multiplier": 0.5,
-        "peak_hours": "Mon-Fri 14:00-18:00 UTC+8",
-        "off_peak_hours": (
-            "Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun"),
-        "next_transition": {
-            "state": "peak",
-            "at": "2026-01-12T14:00:00+08:00",
-            "in": "1d15h",
-        },
-    }
-    result = {
-        "five_hour": {"pct": 1.0, "pace_pct": 2.0,
-                      "recover_in": None, "resets_at": "reset",
-                      "resets_in": "1h", "peak_note": "off-peak 0.5x"},
-        "_billing": billing,
-    }
+    billing = {"state": "off-peak", "multiplier": 0.5, "peak_hours": "Mon-Fri 14:00-18:00 UTC+8", "off_peak_hours": "Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun",
+               "next_transition": {"state": "peak", "at": "2026-01-12T14:00:00+08:00", "in": "1d15h"}}
+    result = {"five_hour": {"pct": 1.0, "pace_pct": 2.0, "recover_in": None, "resets_at": "reset", "resets_in": "1h", "peak_note": "off-peak 0.5x"}, "_billing": billing}
     with mock.patch.object(mod, "query_zai", return_value=result):
         output = io.StringIO()
         with redirect_stdout(output):
@@ -357,10 +309,7 @@ def test_zai_query_rejects_a_keyless_entry_and_an_error_envelope(tmp):
     bad = _zai_envelope()
     bad["code"] = 500
     bad["msg"] = "boom"
-    with _zai_sources(mod, cred=cred), \
-            mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "c.json")), \
-            mock.patch.object(mod, "_get_retry",
-                              side_effect=lambda *a, **k: bad):
+    with _zai_sources(mod, cred=cred), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "c.json")), mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: bad):
         try:
             mod.query_zai()
         except RuntimeError as exc:
@@ -375,19 +324,10 @@ def test_codex_banked_resets_are_displayed_under_the_table(tmp):
     z.ai's weekly resets use -- and the footer names where one is spent."""
     del tmp
     mod = _load()
-    codex = {
-        "five_hour": {"pct": 10.0, "pace_pct": 50.0, "recover_in": None,
-                      "resets_at": "reset", "resets_in": "1h"},
-        "_reset_credits_available": 1,
-        "_reset_credits": [{"id": "cred_1", "title": "Full reset",
-                            "expires_at": "2026-10-05 06:19" + mod._TZ_NOTE,
-                            "expires_in": "29d16h"}],
-    }
+    codex = {"five_hour": {"pct": 10.0, "pace_pct": 50.0, "recover_in": None, "resets_at": "reset", "resets_in": "1h"}, "_reset_credits_available": 1,
+             "_reset_credits": [{"id": "cred_1", "title": "Full reset", "expires_at": "2026-10-05 06:19" + mod._TZ_NOTE, "expires_in": "29d16h"}]}
     absent = mod.ProviderNotConfigured("not configured on this machine")
-    with mock.patch.object(mod, "query_claude", side_effect=absent), \
-            mock.patch.object(mod, "query_kimi", side_effect=absent), \
-            mock.patch.object(mod, "query_codex", return_value=codex), \
-            mock.patch.object(mod, "query_zai", side_effect=absent):
+    with mock.patch.object(mod, "query_claude", side_effect=absent), mock.patch.object(mod, "query_kimi", side_effect=absent), mock.patch.object(mod, "query_codex", return_value=codex), mock.patch.object(mod, "query_zai", side_effect=absent):
         out = io.StringIO()
         with redirect_stdout(out):
             rc = mod.main([])
@@ -408,16 +348,9 @@ def test_no_banked_reset_note_when_none_are_available(tmp):
     'none', so the table stays as quiet as it was before this existed."""
     del tmp
     mod = _load()
-    codex = {
-        "five_hour": {"pct": 10.0, "pace_pct": 50.0, "recover_in": None,
-                      "resets_at": "reset", "resets_in": "1h"},
-        "_reset_credits_available": 0,
-    }
+    codex = {"five_hour": {"pct": 10.0, "pace_pct": 50.0, "recover_in": None, "resets_at": "reset", "resets_in": "1h"}, "_reset_credits_available": 0}
     absent = mod.ProviderNotConfigured("not configured on this machine")
-    with mock.patch.object(mod, "query_claude", side_effect=absent), \
-            mock.patch.object(mod, "query_kimi", side_effect=absent), \
-            mock.patch.object(mod, "query_codex", return_value=codex), \
-            mock.patch.object(mod, "query_zai", side_effect=absent):
+    with mock.patch.object(mod, "query_claude", side_effect=absent), mock.patch.object(mod, "query_kimi", side_effect=absent), mock.patch.object(mod, "query_codex", return_value=codex), mock.patch.object(mod, "query_zai", side_effect=absent):
         out = io.StringIO()
         with redirect_stdout(out):
             rc = mod.main([])
@@ -437,26 +370,12 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
         return mod._zai_billing_status(moment)["campaign"]
 
     # A window is active from 23:00 of its start date to 08:59:59 of the next.
-    assert campaign(datetime(2026, 9, 3, 15, 0, tzinfo=timezone.utc)) == {
-        "name": "GLM-5.3-Flash nightly 2x quota",
-        "model": "GLM-5.3-Flash",
-        "active": True,
-        "quota_multiplier": 2,
-        "hours": "23:00-09:00 UTC+8",
-        "hours_local": _campaign_local(date(2026, 9, 3)),
-        "starts_at": None,
-        "starts_in": None,
-        "ends_at": "2026-09-04T09:00:00+08:00",
-        "ends_in": "10h00m",
-        "offer_ends_at": "2026-10-08T09:00:00+08:00",
-    }
-    active = mod._zai_billing_status(
-        datetime(2026, 9, 3, 16, 59, 59, tzinfo=timezone.utc))["campaign"]
+    assert campaign(datetime(2026, 9, 3, 15, 0, tzinfo=timezone.utc)) == {"name": "GLM-5.3-Flash nightly 2x quota", "model": "GLM-5.3-Flash", "active": True, "quota_multiplier": 2, "hours": "23:00-09:00 UTC+8", "hours_local": _campaign_local(date(2026, 9, 3)),
+                                                                           "starts_at": None, "starts_in": None, "ends_at": "2026-09-04T09:00:00+08:00", "ends_in": "10h00m", "offer_ends_at": "2026-10-08T09:00:00+08:00"}
+    active = mod._zai_billing_status(datetime(2026, 9, 3, 16, 59, 59, tzinfo=timezone.utc))["campaign"]
     assert active["active"] is True
     assert active["ends_at"] == "2026-09-04T09:00:00+08:00"
-    assert mod._zai_billing_status(
-        datetime(2026, 10, 7, 15, 30, tzinfo=timezone.utc))["campaign"][
-            "ends_at"] == "2026-10-08T09:00:00+08:00"
+    assert mod._zai_billing_status(datetime(2026, 10, 7, 15, 30, tzinfo=timezone.utc))["campaign"]["ends_at"] == "2026-10-08T09:00:00+08:00"
 
     # Inside the campaign period but between windows: the next start names
     # tonight's 23:00.
@@ -557,11 +476,7 @@ def test_zai_billing_note_names_the_promotion_while_in_force(tmp):
     # period between nightly windows, next real peak past the promotion.
     moment = datetime(2026, 9, 28, 7, 0, tzinfo=timezone.utc)
     status = mod._zai_billing_status(moment)
-    assert status["promotion"] == {
-        "name": "all-day off-peak promotion",
-        "active": True,
-        "ends_at": "2026-10-08T00:00:00+08:00",
-    }
+    assert status["promotion"] == {"name": "all-day off-peak promotion", "active": True, "ends_at": "2026-10-08T00:00:00+08:00"}
     assert mod._zai_billing_note(status) == (
         "z.ai billing: off-peak 0.5x now; "
         "peak Mon-Fri 14:00-18:00 UTC+8; "
@@ -574,13 +489,8 @@ def test_zai_billing_note_names_the_promotion_while_in_force(tmp):
     # The promotion entry exists - inactive - outside the window too.
     outside = mod._zai_billing_status(
         datetime(2026, 10, 12, 7, 0, tzinfo=timezone.utc))
-    assert outside["promotion"] == {
-        "name": "all-day off-peak promotion",
-        "active": False,
-        "ends_at": "2026-10-08T00:00:00+08:00",
-    }
-    with _frozen_clock(mod, datetime(2026, 10, 12, 7, 0,
-                                     tzinfo=timezone.utc)):
+    assert outside["promotion"] == {"name": "all-day off-peak promotion", "active": False, "ends_at": "2026-10-08T00:00:00+08:00"}
+    with _frozen_clock(mod, datetime(2026, 10, 12, 7, 0, tzinfo=timezone.utc)):
         assert mod._zai_billing_note(mod._zai_billing_status()) == (
             "z.ai billing: peak 1x now; peak Mon-Fri 14:00-18:00 UTC+8; "
             "off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; "
@@ -639,14 +549,8 @@ def test_zai_query_labels_windows_with_the_campaign_clause(tmp):
     Path(key_file).write_text("k" * 49 + "\n", encoding="utf-8")
     label = "off-peak 0.5x · GLM-5.3-Flash 2x active, ends in 8h30m"
     frozen = datetime(2026, 9, 3, 16, 30, tzinfo=timezone.utc)  # 00:30+8
-    with _zai_sources(mod, files=(key_file,)), \
-            mock.patch.object(mod, "ZAI_CACHE",
-                              os.path.join(tmp, "zai-cache.json")), \
-            mock.patch.object(mod, "ZAI_RESETS_CACHE",
-                              os.path.join(tmp, "zai-resets.json")), \
-            mock.patch.object(mod, "_get_retry",
-                              side_effect=lambda *a, **k: _zai_envelope()), \
-            _frozen_clock(mod, frozen):
+    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), \
+            mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), _frozen_clock(mod, frozen):
         windows = mod.query_zai()
         human = io.StringIO()
         with redirect_stdout(human):
@@ -663,14 +567,8 @@ def test_zai_query_labels_windows_with_the_campaign_clause(tmp):
 
     # Outside both promotions the same path prints the bare state.
     bare = datetime(2026, 10, 12, 7, 0, tzinfo=timezone.utc)
-    with _zai_sources(mod, files=(key_file,)), \
-            mock.patch.object(mod, "ZAI_CACHE",
-                              os.path.join(tmp, "zai-cache2.json")), \
-            mock.patch.object(mod, "ZAI_RESETS_CACHE",
-                              os.path.join(tmp, "zai-resets2.json")), \
-            mock.patch.object(mod, "_get_retry",
-                              side_effect=lambda *a, **k: _zai_envelope()), \
-            _frozen_clock(mod, bare):
+    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache2.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets2.json")), \
+            mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), _frozen_clock(mod, bare):
         windows = mod.query_zai()
     assert windows["five_hour"]["peak_note"] == "peak 1x"
 
@@ -720,15 +618,8 @@ def test_zai_query_reads_the_clock_once_for_billing_and_label(tmp):
         seen["note"] = now
         return "peak 1x"
 
-    with _zai_sources(mod, files=(key_file,)), \
-            mock.patch.object(mod, "ZAI_CACHE",
-                              os.path.join(tmp, "zai-cache.json")), \
-            mock.patch.object(mod, "ZAI_RESETS_CACHE",
-                              os.path.join(tmp, "zai-resets.json")), \
-            mock.patch.object(mod, "_get_retry",
-                              side_effect=lambda *a, **k: _zai_envelope()), \
-            mock.patch.object(mod, "_zai_billing_status", billing), \
-            mock.patch.object(mod, "_zai_peak_note", note):
+    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), \
+            mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), mock.patch.object(mod, "_zai_billing_status", billing), mock.patch.object(mod, "_zai_peak_note", note):
         mod.query_zai()
     assert seen["billing"] is not None and seen["billing"] == seen["note"]
 
