@@ -459,7 +459,7 @@ def _claude_cache_account(cred_path):
 def _claude_twin(cred_path, account):
     """The same account's other cache and the identity it is written as: the live account's stash cache, or the live cache."""
     if _claude_is_live(cred_path):
-        return os.path.join(os.path.dirname(CLAUDE_CRED), "accounts", f".{account[0]}.usage-cache"), account[0]
+        return claude_state.stash_cache(os.path.join(os.path.dirname(CLAUDE_CRED), "accounts"), account[0]), account[0]
     return CACHE, _claude_cache_account(CLAUDE_CRED) if _claude_account_name(CLAUDE_CRED) == account else None
 
 
@@ -963,7 +963,7 @@ def query_claude_accounts(live_result, errors):
     for name, path in stashes.items():
         try:
             reading = live_result if name == live and (live_result is None or live_result.fetched_for[0] == live) else query_claude(
-                path, os.path.join(directory, f".{name}.usage-cache"),
+                path, claude_state.stash_cache(directory, name),
                 CLAUDE_ACCOUNT_CACHE_TTL, errors=errors)
             if reading is not None:
                 accounts[name] = {"live": name == live}
