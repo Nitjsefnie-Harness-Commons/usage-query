@@ -1,8 +1,10 @@
 """Provider HTTP requests bounded by a total deadline and a body byte cap."""
+import functools
 import http.client
 import io
 import json
 import socket
+import ssl
 import threading
 import time
 import urllib.request
@@ -112,8 +114,8 @@ def _connection(base, deadline):
 
 
 class _Bounded(urllib.request.AbstractHTTPHandler):
-    def __init__(self, deadline):
-        super().__init__()
+    def __init__(self, deadline, **kwargs):
+        super().__init__(**kwargs)
         self.deadline = deadline
 
     def do_open(self, http_class, req, **http_conn_args):
@@ -128,11 +130,19 @@ class _HTTPSHandler(_Bounded, urllib.request.HTTPSHandler):
     pass
 
 
+@functools.cache
+def _tls_context():
+    """Built once a process: loading the CA store takes about 20 ms."""
+    context = ssl.create_default_context()
+    context.set_alpn_protocols(["http/1.1"])
+    return context
+
+
 def urlopen(request, timeout):
     """urlopen whose whole request ends `timeout` s from now."""
     deadline = time.monotonic() + timeout
     # A redirect handler joins this list.
-    opener = urllib.request.build_opener(_HTTPHandler(deadline), _HTTPSHandler(deadline))
+    opener = urllib.request.build_opener(_HTTPHandler(deadline), _HTTPSHandler(deadline, context=_tls_context()))
     return opener.open(request, timeout=timeout)
 
 
