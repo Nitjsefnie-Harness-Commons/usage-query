@@ -24,14 +24,14 @@ def _load():
 
 @contextmanager
 def _server(head, trickle=b"", tls=None):
-    """A loopback server answering one request with `head` at once, then `trickle` a byte per PAUSE: https on the `tls` context, or unopened on False."""
+    """A loopback server answering one request with `head` at once, then `trickle` a byte per PAUSE: plain http on None, https on the `tls` context, or on False a bare socket that speaks TLS bytes to the client without ever handshaking."""
     listener, done = socket.create_server(("127.0.0.1", 0)), threading.Event()
     listener.settimeout(5)  # a client that never connects fails the test instead of hanging the suite
 
     def serve():
         with suppress(OSError), listener.accept()[0] as raw, (tls.wrap_socket(raw, server_side=True) if tls else raw) as conn:
             request = b""
-            while tls is not False and b"\r\n\r\n" not in request:  # unopened https answers the ClientHello at once
+            while tls is not False and b"\r\n\r\n" not in request:  # on False skip reading: the handshake bytes go out the moment the client connects, not after its ClientHello
                 request += conn.recv(4096) or b"\r\n\r\n"
             conn.sendall(head)
             for byte in trickle:
@@ -92,7 +92,7 @@ def test_a_stalled_lookup_and_a_trickled_handshake_headers_or_body_fail_at_the_d
                 with http.urlopen(url, timeout=DEADLINE) as response:
                     http.read(response)
                 raise AssertionError(f"{case} {url}: no timeout")
-            except (TimeoutError, urllib.error.URLError) as error:  # the lookup and the handshake come before sending
+            except Exception as error:  # any failure, the missing timeout included, fails with its case; only a timeout passes (the lookup's and the handshake's arrive in a URLError)
                 assert (elapsed := time.monotonic() - started) < BOUND and isinstance(getattr(error, "reason", error), TimeoutError) and http.never_sent(error) is (patch is not read_deadline_only), f"{case} {url} after {elapsed:.2f} s: {''.join(traceback.format_exception(error))}"
 
 
