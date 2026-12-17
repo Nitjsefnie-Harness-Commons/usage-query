@@ -1,7 +1,7 @@
 {
   ".github/dependabot.yml": [
-    968,
-    1492
+    930,
+    1454
   ],
   ".github/workflows/actionlint.yml": [
     2038,
@@ -24,12 +24,12 @@
     2393
   ],
   ".github/workflows/tag.yml": [
-    2788,
-    5816
+    2076,
+    6367
   ],
   ".github/workflows/tests.yml": [
-    2462,
-    5318
+    2454,
+    5477
   ],
   ".github/workflows/types.yml": [
     643,
