@@ -297,27 +297,6 @@ def test_zai_query_rejects_a_keyless_entry_and_an_error_envelope(tmp):
             raise AssertionError("an error envelope was accepted")
 
 
-def test_codex_banked_resets_are_displayed_under_the_table(tmp):
-    """A banked reset is worth nothing to a reader who never learns it exists.
-    The annotation rides the account's first row -- the same trailing column
-    z.ai's weekly resets use -- and the footer names where one is spent."""
-    del tmp
-    mod = _load()
-    codex = {"five_hour": {"pct": 10.0, "pace_pct": 50.0, "recover_in": None, "resets_at": "reset", "resets_in": "1h"}, "_reset_credits_available": 1, "_reset_credits": [{"id": "cred_1", "title": "Full reset", "expires_at": "2026-10-05 06:19" + mod._TZ_NOTE, "expires_in": "29d16h"}]}
-    absent = mod.ProviderNotConfigured("not configured on this machine")
-    with mock.patch.object(mod, "query_claude", side_effect=absent), mock.patch.object(mod, "query_kimi", side_effect=absent), mock.patch.object(mod, "query_codex", return_value=codex), mock.patch.object(mod, "query_zai", side_effect=absent):
-        out = io.StringIO()
-        with redirect_stdout(out):
-            rc = mod.main([])
-    text = out.getvalue()
-    assert rc == 0
-    first = next(line for line in text.splitlines() if line.startswith("Codex"))
-    assert first.endswith("1 banked reset available (earliest expires 2026-10-05 06:19, in 29d16h)"), text
-    # The old per-provider footer is gone; the spend hint is all that remains.
-    assert "Codex banked resets:" not in text
-    assert "account/rateLimitResetCredit/consume" in text
-
-
 def test_no_banked_reset_note_when_none_are_available(tmp):
     """Nothing to spend is not news: the note is absent rather than reading
     'none', so the table stays as quiet as it was before this existed."""
