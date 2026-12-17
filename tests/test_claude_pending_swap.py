@@ -137,7 +137,6 @@ def test_pending_recovery_during_live_refresh_cannot_spend_shared_pair(tmp):
                     replace_bytes(accounts / "state.json", b"{}")
                 recovered.append(True)
             return answer
-
         with mock.patch(_util.URLOPEN, side_effect=request):
             rc, raw, _, got = run_json(mod)
         assert http.calls == [], "pending recovery race spent the shared refresh token"
@@ -158,7 +157,6 @@ def test_state_without_pending_allows_live_refresh(tmp):
 def test_marker_naming_state_file_uses_live_destination(tmp):
     def repair_marker(accounts):
         (accounts / "live").write_text("beta\n", encoding="utf-8")
-
     with refreshing(tmp, change=repair_marker) as (mod, accounts, _):
         state = accounts / "state.json"
         state.write_text("{}", encoding="utf-8")

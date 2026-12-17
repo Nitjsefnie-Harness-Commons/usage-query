@@ -39,8 +39,7 @@ def test_the_module_has_a_main_the_entry_point_can_call(tmp):
     mod = _util.load(_util.script("query.py"), "contract_query")
     main = getattr(mod, "main", None)
     assert callable(main), "query has no callable main()"
-    # setuptools console scripts call it with no arguments.
-    params = main.__code__.co_argcount - len(main.__defaults__ or ())
+    params = main.__code__.co_argcount - len(main.__defaults__ or ())  # setuptools console scripts call it with no arguments.
     assert params == 0, f"query.main requires {params} positional argument(s)"
 
 
@@ -64,10 +63,7 @@ def test_the_distribution_version_is_the_one_setuptools_reads(tmp):
     init = (ROOT / PACKAGE / "__init__.py").read_text(encoding="utf-8")
     found = re.search(r'^__version__\s*=\s*"(\d+\.\d+\.\d+)"', init, re.MULTILINE)
     assert found, f"no SemVer __version__ in {PACKAGE}/__init__.py"
-    # Two literals, one release: setuptools reads __init__ and the CLI prints
-    # query.py's, so a bump that misses one ships a wheel whose version the
-    # installed command denies.
-    mod = _util.load(_util.script("query.py"), "contract_version_agreement")
+    mod = _util.load(_util.script("query.py"), "contract_version_agreement")  # Two literals, one release: setuptools reads __init__ and the CLI prints query.py's, so a bump that misses one ships a wheel whose version the installed command denies.
     assert mod.__version__ == found.group(1), (mod.__version__, found.group(1))
 
 

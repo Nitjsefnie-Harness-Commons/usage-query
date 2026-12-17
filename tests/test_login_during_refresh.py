@@ -44,7 +44,6 @@ def test_a_codex_login_during_the_refresh_is_kept_and_named_in_errors(tmp):
         del req, timeout
         login.update(_write_codex_auth(mod.CODEX_AUTH, 86400, tokens={"access_token": "login-new", "refresh_token": "rt-login", "account_id": "acct-bob"}))
         return Response({"access_token": "rot", "refresh_token": "rt-rot"})
-
     with mock.patch(_util.URLOPEN, side_effect=token_endpoint), mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())), redirect_stdout(out):
         rc = mod.main(["--codex", "--json"])
     payload = json.loads(out.getvalue())
