@@ -418,18 +418,6 @@ def _write_cache(path, data, account):
     cache_store.write(path, {"fetched_at": time.time(), "data": data}, account)
 
 
-# After a 429 (cache_store.write_backoff), no process of this user asks that
-# account's usage endpoint again until the backoff in its cache file expires:
-# cache_store.BACKOFF_BASE doubling per consecutive 429, or a longer Retry-After,
-# capped at its BACKOFF_CAP. A success rewrites the file without it.
-def _retry_after(error):
-    value = (getattr(error, "headers", None) or {}).get("Retry-After")
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
 def _get_retry(url, headers):
     """One GET. A 429 is never retried in-run, so usage_query never stalls its
     caller; the shared backoff in the account's cache file spaces the next try."""
@@ -855,12 +843,8 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
             raise _ClaudeSwitched("the Claude account changed during the reading")
         return value
     c, data, stale = cache_store.read(cache_path, cache_ttl, account)
-    age, stale_error = 0, None
-    until = (c.get("backoff") or {}).get("until")
-    # Capped: an `until` farther than BACKOFF_CAP, or not finite, would hold fetches off for good.
-    if data is None and isinstance(until, (int, float)) and now < until <= now + cache_store.BACKOFF_CAP:
-        note = ("HTTPError: HTTP Error 429: backing off until "
-                + time.strftime("%H:%M:%S", time.localtime(until)))
+    age, stale_error, note = 0, None, cache_store.hold_note(c)
+    if data is None and note:
         try:
             token = same(_claude_access_token(cred_path, errors))
             data = cache_store.write_probed(
@@ -894,7 +878,7 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
                 _write_cache(cache_path, data, same(account))
             except Exception as e:
                 if getattr(e, "code", None) == 429 and isinstance(e, urllib.error.HTTPError):
-                    cache_store.write_backoff(cache_path, c, same(account), _retry_after(e))
+                    cache_store.write_backoff(cache_path, c, same(account), cache_store.retry_after_header(e))
                     try:
                         backed = cache_store.read(cache_path, cache_ttl, account)[0]
                         data = cache_store.write_probed(
@@ -1175,11 +1159,11 @@ def query_kimi(errors=None):
     used/limit*100, the same 'how full' utilization sense as the Claude side.
     On a failed live fetch, or a refresh that never reached the token endpoint (http_request.never_sent), we fall back to the last cached payload (however
     stale), tagged with '_stale_age' seconds and '_stale_error' — same as the
-    Claude side."""
+    Claude side. A 429 holds later runs off both endpoints (cache_store.serve_held)."""
     _require_configured("Kimi", KIMI_CRED)
     # kimi-cli stores no account id
-    _, data, stale = cache_store.read(KIMI_CACHE, CACHE_TTL, None)
-    age, stale_error = 0, None
+    c, data, stale = cache_store.read(KIMI_CACHE, CACHE_TTL, None)
+    data, age, stale_error = cache_store.serve_held(c, data, stale)
     if data is None:
         token = None
         try:
@@ -1187,6 +1171,7 @@ def query_kimi(errors=None):
             data = _get(KIMI_URL, {"Authorization": f"Bearer {token}"})
             _write_cache(KIMI_CACHE, data, None)
         except Exception as e:
+            cache_store.back_off_on_429(KIMI_CACHE, c, None, e)
             if stale is None or (token is None and not http_request.never_sent(e)):
                 raise
             data, age = stale
@@ -1495,24 +1480,30 @@ def _normalize_zai(envelope, peak_note):
 def _cached_fetch(path, fetch, account, live=True):
     """(payload, stale_age, stale_error) through a cache file: a
     payload younger than CACHE_TTL answers without a fetch; otherwise `fetch()`
-    runs (only when `live`) and its result is cached; if it raises - or `live`
-    is False - the last cached payload answers however stale, with its age in
-    seconds (0 when fresh). `stale_error` is the fetch's failure as
-    '<ExceptionType>: <message>', the form `errors` uses; None unless a fetch
-    ran and raised. Raises the fetch's error, or LookupError when not `live`,
-    if there is nothing cached at all."""
-    _, fresh, stale = cache_store.read(path, CACHE_TTL, account)
+    runs (only when `live`, outside a 429 backoff) and its result is cached; if
+    it raises - or `live` is False, or the backoff holds - the last cached
+    payload answers however stale, with its age in seconds (0 when fresh).
+    `stale_error` is the fetch's failure as '<ExceptionType>: <message>', the
+    form `errors` uses, or the backoff's note; None unless a fetch ran and
+    raised or the backoff held. Raises the fetch's error, the backoff's
+    RuntimeError, or LookupError when not `live`, if there is nothing cached
+    at all."""
+    record, fresh, stale = cache_store.read(path, CACHE_TTL, account)
     if fresh is not None:
         return fresh, 0, None
     if not live:
         if stale is None:
             raise LookupError(f"no cached payload in {path}")
         return (*stale, None)
+    data, age, note = cache_store.serve_held(record, None, stale)
+    if note:
+        return data, age, note
     try:
         data = fetch()
         _write_cache(path, data, account)
         return data, 0, None
     except Exception as e:
+        cache_store.back_off_on_429(path, record, account, e)
         if stale is None:
             raise
         return (*stale, f"{type(e).__name__}: {e}")
@@ -2221,6 +2212,7 @@ def query_codex(errors=None):
     A failed live fetch serves the last cached payload however stale, tagged
     with '_stale_age' (seconds) and '_stale_error' (the failure, as
     '<ExceptionType>: <message>', the form `errors` uses); raises if none.
+    A 429 holds later runs off the backend (cache_store.serve_held).
     A machine with no Codex credentials raises ProviderNotConfigured before
     the cache is read, so a removed install's leftover cache never reports."""
     _require_configured("Codex", CODEX_AUTH)
@@ -2228,13 +2220,14 @@ def query_codex(errors=None):
         account = _codex_auth()["tokens"]["account_id"]
     except Exception:
         account = None
-    _, data, stale = cache_store.read(CODEX_CACHE, CODEX_CACHE_TTL, account)
-    stale_age, stale_error = 0, None
+    c, data, stale = cache_store.read(CODEX_CACHE, CODEX_CACHE_TTL, account)
+    data, stale_age, stale_error = cache_store.serve_held(c, data, stale)
     if data is None:
         try:
             data = _codex_rate_limits(errors)
             _write_cache(CODEX_CACHE, data, account)
         except Exception as e:
+            cache_store.back_off_on_429(CODEX_CACHE, c, account, e)
             if stale is None:
                 raise
             data, stale_age = stale

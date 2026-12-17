@@ -5,6 +5,7 @@ import os
 import stat
 import tempfile
 import time
+import urllib.error
 from contextlib import suppress
 
 _OPEN_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -71,6 +72,41 @@ def write(path, record, account) -> None:
 
 BACKOFF_BASE = 300
 BACKOFF_CAP = 3600
+
+
+def retry_after_header(error):
+    value = (getattr(error, "headers", None) or {}).get("Retry-After")
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def back_off_on_429(path, cached, account, error) -> None:
+    """Record a backoff if `error` or its __cause__ is a 429."""
+    for http_error in (error, error.__cause__):
+        if isinstance(http_error, urllib.error.HTTPError) and http_error.code == 429:
+            write_backoff(path, cached, account, retry_after_header(http_error))
+            return
+
+
+def hold_note(record):
+    """The note while `record`'s backoff holds."""
+    until, now = ((record or {}).get("backoff") or {}).get("until"), time.time()
+    # Past the cap or not finite would hold for good.
+    if isinstance(until, (int, float)) and now < until <= now + BACKOFF_CAP:
+        return time.strftime("HTTPError: HTTP Error 429: backing off until %H:%M:%S", time.localtime(until))
+    return None
+
+
+def serve_held(record, data, stale):
+    """(data, 0, None), or in a hold without data (*stale, note) or RuntimeError(note)."""
+    note = None if data is not None else hold_note(record)
+    if note is None:
+        return data, 0, None
+    if stale is None:
+        raise RuntimeError(note)
+    return (*stale, note)
 
 
 def write_backoff(path, cached, account, retry_after=None):

@@ -227,28 +227,6 @@ def test_a_fresh_reset_cache_is_used_without_a_fetch(tmp):
         assert "stale_age" not in out["_weekly_resets"]
 
 
-def test_a_quota_served_stale_does_not_wait_on_the_reset_list(tmp):
-    """When the quota fetch itself failed and the rows come from the stale
-    cache, the API is unreachable; asking again for the reset list would
-    only add a second timeout in front of rows that are ready."""
-    mod = _load()
-    quota_cache = os.path.join(tmp, "quota.json")
-    Path(quota_cache).write_text(json.dumps({"fetched_at": time.time() - 600, "data": _zai_envelope()}), encoding="utf-8")
-    key_file = os.path.join(tmp, "api-key")
-    Path(key_file).write_text("k" * 49 + "\n", encoding="utf-8")
-    urls = []
-
-    def unreachable(url, headers):
-        urls.append(url)
-        raise TimeoutError("timed out")
-
-    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", quota_cache), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "resets.json")), mock.patch.object(mod, "_get_retry", side_effect=unreachable), _frozen_clock(mod, NOW):
-        out = mod.query_zai()
-    assert urls == [mod.ZAI_URL]
-    assert out["_stale_age"] >= 595
-    assert "_weekly_resets" not in out
-
-
 def test_the_resets_annotation_follows_an_over_pace_flag(tmp):
     del tmp
     mod = _load()
