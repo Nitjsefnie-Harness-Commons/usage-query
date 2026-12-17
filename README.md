@@ -231,15 +231,18 @@ way, from a second request on its own model: the newest one
 `GET https://api.anthropic.com/v1/models` lists under the scope's name, whose
 response alone carries that window (`-7d_<suffix>-utilization` and
 `-7d_<suffix>-reset`). When the account's own cache file holds no `limits[]`
-list, the list comes from the other cache kept for the same account (the live
-account's `.<name>.usage-cache`, or for the stash the `live` marker names, the
-live cache), and only from a record written for that same account; the account's
-own cache file keeps the list from then on. A row neither request refreshed
-keeps its last value and carries `stale_age`, the seconds since the full reading
-it came from: in JSON on that `five_hour` or `_scoped` entry, in the table as
-`(cached Ns)` after the window label. When neither cache holds a `limits[]`
-list during a backoff, the account's model-scoped rows cannot be read, and the
-reading carries `_scoped_unread`, the backoff note
+list, the scope names to read come from the other cache kept for the same
+account (the live account's `.<name>.usage-cache`, or for the stash the `live`
+marker names, the live cache), and only from a record written for that same
+account. Only the names are taken, never their values: a scope found this way
+is shown, and kept in the account's own cache file, only when this run's second
+request read it, and one it did not read is dropped. A row of the account's own
+list that neither request refreshed keeps its last value and carries
+`stale_age`, the seconds since the full reading it came from: in JSON on that
+`five_hour` or `_scoped` entry, in the table as `(cached Ns)` after the window
+label. When neither cache holds a `limits[]` list during a backoff, or a scope
+named by the other cache was dropped, the account's model-scoped rows cannot all
+be read, and the reading carries `_scoped_unread`, the backoff note
 (`HTTPError: HTTP Error 429: backing off until <time>`), in `usage.claude` and in
 that account's `claude_accounts` entry; in the table the account's name carries
 `per-model caps not read: <reason>` in its parentheses, after any cached-age

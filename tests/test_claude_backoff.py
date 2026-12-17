@@ -86,21 +86,28 @@ def test_a_lost_limits_list_is_read_from_the_same_accounts_other_cache_or_marked
     stash, listed = str(accounts / ".alpha.usage-cache"), [{"group": "weekly", "scope": {"model": {"display_name": "ModelX"}}, "percent": 40, "resets_at": None}]
     probed, fresh = {"seven_day": {"utilization": 49.0, "resets_at": None}}, {("ModelX", "weekly"): {"percent": 60.0, "resets_at": None}}
     other, held = {"account": ["a", "b"], "data": {**PAYLOAD, "limits": listed}}, {"account": ["alpha", None], "data": {"seven_day": PAYLOAD["seven_day"]}, "backoff": {"streak": 1, "until": time.time() + 300}}
-    for cred, own, seed, twin, owner, limits, scoped, rows in (  # the live account's stash cache, or the live cache for the live marker's stash
-            (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", listed, fresh, ["60% 7d:ModelX"]), (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", listed, {}, ["40% 7d:ModelX (cached 6"]),
-            (mod.CLAUDE_CRED, mod.CACHE, held, stash, "alpha", listed, fresh, ["60% 7d:ModelX"]), (str(accounts / "alpha.json"), stash, other, mod.CACHE, ["alpha", None], listed, fresh, ["60% 7d:ModelX"]),
-            (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", [], fresh, []), (str(accounts / "beta.json"), str(accounts / ".beta.usage-cache"), other, mod.CACHE, ["alpha", None], listed, fresh, None),
-            (mod.CLAUDE_CRED, mod.CACHE, other, stash, "beta", listed, fresh, None), (mod.CLAUDE_CRED, mod.CACHE, other, stash, None, listed, fresh, None)):  # another account's, or no account named: not read
+    both = listed + [{**listed[0], "scope": {"model": {"display_name": "ModelY"}}}]
+    for cred, own, seed, twin, owner, limits, scoped, rows, unread in (  # the other cache gives names only: a scope this run did not read is dropped and marked
+            (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", listed, fresh, ["60% 7d:ModelX"], False), (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", listed, {}, [], True),
+            (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", both, fresh, ["60% 7d:ModelX"], True), (mod.CLAUDE_CRED, mod.CACHE, held, stash, "alpha", listed, fresh, ["60% 7d:ModelX"], False),
+            (str(accounts / "alpha.json"), stash, other, mod.CACHE, ["alpha", None], listed, fresh, ["60% 7d:ModelX"], False), (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", [], fresh, [], False),
+            (str(accounts / "beta.json"), str(accounts / ".beta.usage-cache"), other, mod.CACHE, ["alpha", None], listed, fresh, [], True),
+            (mod.CLAUDE_CRED, mod.CACHE, other, stash, "beta", listed, fresh, [], True), (mod.CLAUDE_CRED, mod.CACHE, other, stash, None, listed, fresh, [], True)):  # another account's, or no account named: not read
         Path(own).write_text(json.dumps({"fetched_at": time.time() - 3600, **seed}), encoding="utf-8")  # filed under another identity, or held with no list
         Path(twin).write_text(json.dumps({"fetched_at": time.time() - 600, "data": {**PAYLOAD, "limits": limits}} | ({"account": owner} if owner else {})), encoding="utf-8")
         for run in range(2):  # the 429, then a run inside its backoff reading the record the first wrote
             got, get = query(mod, own, cred, throttled(), probe=lambda _t: probed, scoped=scoped)
             table, record = mod._table_rows("Claude", got), json.load(open(own, encoding="utf-8"))
             cells = [f"{row[2]} {row[1]}" for row in table]
-            assert cells[0] == "49% 7d" and len(cells) == 1 + len(rows or []) and all(map(str.startswith, cells[1:], rows or [])), (owner, limits, cells)
-            assert (get.call_count, record["backoff"]["streak"], "_stale_error" in got, ("limits" in record["data"]) is (rows is not None)) == (0 if seed is held else 1 - run, 1, False, True), (owner, run, got, record)
-            note = None if rows is not None else time.strftime("HTTPError: HTTP Error 429: backing off until %H:%M:%S", time.localtime(record["backoff"]["until"]))
+            assert cells == ["49% 7d", *rows], (owner, limits, cells)
+            assert (get.call_count, record["backoff"]["streak"], "_stale_error" in got, ("limits" in record["data"]) is (bool(rows) or not unread)) == (0 if seed is held else 1 - run, 1, False, True), (owner, run, got, record)
+            note = time.strftime("HTTPError: HTTP Error 429: backing off until %H:%M:%S", time.localtime(record["backoff"]["until"])) if unread else None
             assert (got.get("_scoped_unread"), table[0][0]) == (note, "Claude" + (f" (per-model caps not read: {note})" if note else "")), (owner, run, got)
+    Path(mod.CACHE).write_text(json.dumps({"fetched_at": time.time() - 3600, **held}), encoding="utf-8")
+    Path(stash).write_text(json.dumps({"fetched_at": time.time() - 600, "account": "alpha", "data": {**PAYLOAD, "limits": listed}}), encoding="utf-8")
+    for run in range(2):  # a failed probe, then one held: a borrowed name is never written back
+        got, _ = query(mod, mod.CACHE, mod.CLAUDE_CRED, throttled(), probe=RuntimeError("no probe"), scoped=fresh)
+        assert ("_scoped" in got, "limits" in json.load(open(mod.CACHE, encoding="utf-8"))["data"], got["_scoped_unread"] == got["_stale_error"]) == (False, False, True), (run, got)
 
 
 def test_a_row_the_header_reading_did_not_refresh_carries_its_own_age(tmp):

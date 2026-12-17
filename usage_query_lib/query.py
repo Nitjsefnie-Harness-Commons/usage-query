@@ -816,8 +816,8 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
     """{'five_hour': {...}, 'weekly': {...}, '_stale_age': int?, '_stale_error': str?,
     '_scoped_unread': str?} normalized, or raises. A fresh cache answers as-is; in
     a cache-file 429 backoff _claude_header_probe reads the windows and the scoped
-    ones limits[] lists (_claude_twin's when this cache has none; with neither,
-    '_scoped_unread' names the backoff); else one live fetch, whose 429 starts it
+    ones limits[] lists (only names from _claude_twin's when this cache has none;
+    with no list or such a name unread, '_scoped_unread' names the backoff); else one live fetch, whose 429 starts it
     and runs the probe. Failing those, or a refresh that never reached the token
     endpoint (http_request.never_sent), the last cache answers however stale, with
     '_stale_age' (s) and '_stale_error' ('<ExceptionType>: <message>', as in `errors`).
@@ -836,17 +836,15 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
         return value
     c, data, stale = cache_store.read(cache_path, cache_ttl, account)
     age, stale_error, note = 0, None, cache_store.hold_note(c)
-    if note:
-        cache_store.borrow_limits(c, *_claude_twin(cred_path, account))
 
     def probe(record, get_token):
         if cache_store.probe_held(record, cache_ttl):
             raise RuntimeError("the last header probe failed within the cache TTL")
-        token = get_token()
+        token, named = get_token(), cache_store.borrow_limits(record, *_claude_twin(cred_path, account))
         try:
             return cache_store.write_probed(
-                cache_path, record, _claude_header_probe(token), same(account),
-                _claude_scoped_probe(token, (record.get("data") or {}).get("limits")))
+                cache_path, named, _claude_header_probe(token), same(account),
+                _claude_scoped_probe(token, (named.get("data") or {}).get("limits")))
         except Exception:
             cache_store.write_probe_failed(cache_path, record, same(account))
             raise
@@ -881,7 +879,6 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
                 _write_cache(cache_path, data, same(account))
             except Exception as e:
                 if getattr(e, "code", None) == 429 and isinstance(e, urllib.error.HTTPError):
-                    cache_store.borrow_limits(c, *_claude_twin(cred_path, account))
                     cache_store.write_backoff(cache_path, c, same(account), cache_store.retry_after_header(e))
                     record = cache_store.read(cache_path, cache_ttl, account)[0]
                     note = cache_store.hold_note(record)
@@ -935,7 +932,7 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
             scoped[-1]["stale_age"] = int(now - it["_full_at"])
     if scoped:
         out["_scoped"] = scoped
-    if note and not isinstance(data.get("limits"), list):
+    if note and (not isinstance(data.get("limits"), list) or data.get("_scopes_unread")):
         out["_scoped_unread"] = note
     if age:
         out["_stale_age"] = age
