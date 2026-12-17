@@ -24,12 +24,9 @@ class Response(io.BytesIO):
 def credentials(path, token, stale=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
-        "claudeAiOauth": {"accessToken": token,
-                          "refreshToken": token + "-refresh",
-                          "expiresAt": (time.time() + (-60 if stale else 3600)) * 1000,
-                          "keep": "value"},
-        "keep": "outer",
-    }), encoding="utf-8")
+        "claudeAiOauth": {"accessToken": token, "refreshToken": token + "-refresh",
+                          "expiresAt": (time.time() + (-60 if stale else 3600)) * 1000, "keep": "value"},
+        "keep": "outer"}), encoding="utf-8")
     return path.read_bytes()
 
 
@@ -54,17 +51,14 @@ class HTTP:  # pylint: disable=too-few-public-methods
             pct = self.tokens[token]
             if isinstance(pct, Exception):
                 raise pct
-            return Response({
-                "five_hour": {"utilization": pct, "resets_at": None},
-                "seven_day": {"utilization": pct + 1, "resets_at": None},
-            })
+            return Response({"five_hour": {"utilization": pct, "resets_at": None},
+                             "seven_day": {"utilization": pct + 1, "resets_at": None}})
         if req.full_url == self.mod.CLAUDE_OAUTH_TOKEN_URL:
             assert req.get_method() == "POST"
             body = json.loads(req.data)
             token = body["refresh_token"]
             self.calls.append(("refresh", token))
-            assert body == {"grant_type": "refresh_token", "refresh_token": token,
-                            "client_id": self.mod.CLAUDE_OAUTH_CLIENT_ID}
+            assert body == {"grant_type": "refresh_token", "refresh_token": token, "client_id": self.mod.CLAUDE_OAUTH_CLIENT_ID}
             assert token in self.refreshes, "unexpected refresh token: " + token
             result = self.refreshes[token]
             if isinstance(result, Exception):
@@ -153,26 +147,19 @@ def test_fresh_inactive_account_uses_its_token_and_live_is_reused(tmp):
         assert rc == 0 and err == "", (rc, raw, err)
         assert set(got["usage"]) == {"claude"}
         assert set(got["claude_accounts"]) == {"alpha", "beta"}
-        assert got["claude_accounts"]["alpha"] == {
-            "live": True, **got["usage"]["claude"]}
+        assert got["claude_accounts"]["alpha"] == {"live": True, **got["usage"]["claude"]}
         beta = got["claude_accounts"]["beta"]
         assert set(beta) == {"live", "five_hour", "weekly"}
         assert beta["live"] is False
-        assert beta["five_hour"] == {
-            "pct": 40.0, "resets_at": "no reset scheduled (window inactive)",
-            "resets_in": "—", "pace_pct": None, "recover_in": None}
+        assert beta["five_hour"] == {"pct": 40.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": None, "recover_in": None}
         assert beta["weekly"]["pct"] == 41
-        assert http.calls == [("usage", "Bearer live-token"),
-                              ("usage", "Bearer beta-token")]
+        assert http.calls == [("usage", "Bearer live-token"), ("usage", "Bearer beta-token")]
 
 
 def test_null_window_on_inactive_account_reads_as_inactive(tmp):
-    inactive = {"pct": 0.0, "resets_at": "no reset scheduled (window inactive)",
-                "resets_in": "—", "pace_pct": None, "recover_in": None}
-    for src, key, other, other_pct in (("five_hour", "five_hour", "weekly", 41),
-                                       ("seven_day", "weekly", "five_hour", 40)):
-        with setup(os.path.join(tmp, src),
-                   {"live-token": 10, "beta-token": 40}) as (mod, accounts, http):
+    inactive = {"pct": 0.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": None, "recover_in": None}
+    for src, key, other, other_pct in (("five_hour", "five_hour", "weekly", 41), ("seven_day", "weekly", "five_hour", 40)):
+        with setup(os.path.join(tmp, src), {"live-token": 10, "beta-token": 40}) as (mod, accounts, http):
             install(accounts)
 
             def request(req, timeout=None, src=src, http=http):
@@ -202,9 +189,7 @@ def scoped_accounts(tmp):
             scopes = (("Model One", 23), ("Model Two", 31))
             if req.get_header("Authorization") == "Bearer beta-token":
                 scopes = (("Model Two", 73), ("Model One", 39))
-            payload["limits"] = [
-                {"group": "weekly", "scope": {"model": {"display_name": model}},
-                 "percent": pct, "resets_at": None} for model, pct in scopes]
+            payload["limits"] = [{"group": "weekly", "scope": {"model": {"display_name": model}}, "percent": pct, "resets_at": None} for model, pct in scopes]
             return Response(payload)
 
         with mock.patch("urllib.request.urlopen", side_effect=request):
@@ -217,12 +202,8 @@ def test_inactive_scoped_weekly_limits_are_in_account_json(tmp):
         assert rc == 0 and err == "", (rc, raw, err)
         beta = got["claude_accounts"]["beta"]
         assert beta.get("_scoped") == [
-            {"label": "7d:Model Two", "pct": 73.0,
-             "resets_at": "no reset scheduled (window inactive)", "resets_in": "—",
-             "pace_pct": None, "recover_in": None},
-            {"label": "7d:Model One", "pct": 39.0,
-             "resets_at": "no reset scheduled (window inactive)", "resets_in": "—",
-             "pace_pct": None, "recover_in": None},
+            {"label": "7d:Model Two", "pct": 73.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": None, "recover_in": None},
+            {"label": "7d:Model One", "pct": 39.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": None, "recover_in": None},
         ], "inactive scoped limits were dropped or changed"
         assert got["claude_accounts"]["alpha"].get("_scoped") == got["usage"]["claude"]["_scoped"]
         assert [row["pct"] for row in got["usage"]["claude"]["_scoped"]] == [23, 31]
@@ -236,10 +217,8 @@ def test_inactive_scoped_rows_follow_account_windows_in_text(tmp):
         assert rc == 0 and err == "", (rc, text, err)
         lines = text.splitlines()
         scoped = [line for line in lines if "7d:Model " in line]
-        assert [line.split()[:3] for line in scoped] == [
-            ["7d:Model", "One", "23%"], ["7d:Model", "Two", "31%"],
-            ["7d:Model", "Two", "73%"], ["7d:Model", "One", "39%"],
-        ], "inactive scoped text rows were dropped or reordered"
+        assert [line.split()[:3] for line in scoped] == [["7d:Model", "One", "23%"], ["7d:Model", "Two", "31%"], ["7d:Model", "Two", "73%"], ["7d:Model", "One", "39%"]], \
+            "inactive scoped text rows were dropped or reordered"
         assert lines[5].startswith("Claude beta")
         assert lines[6].split()[0] == "7d"
         assert lines[7:9] == scoped[2:]
@@ -251,17 +230,14 @@ def test_inactive_scoped_rows_follow_account_windows_in_text(tmp):
 
 def test_stale_inactive_account_refreshes_only_its_stash(tmp):
     with setup(tmp, {"live-token": 10, "beta-new": 50}, {
-        "beta-token-refresh": {"access_token": "beta-new",
-                               "refresh_token": "beta-refresh-new", "expires_in": 3600},
-    }) as (mod, accounts, http):
+            "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new", "expires_in": 3600}}) as (mod, accounts, http):
         install(accounts, beta_stale=True)
         live = Path(mod.CLAUDE_CRED).read_bytes()
         alpha = (accounts / "alpha.json").read_bytes()
         rc, raw, err, got = run_json(mod)
         assert rc == 0 and err == "", (rc, raw, err)
         assert got["claude_accounts"]["beta"]["five_hour"]["pct"] == 50
-        assert http.calls == [("usage", "Bearer live-token"),
-                              ("refresh", "beta-token-refresh"), ("usage", "Bearer beta-new")]
+        assert http.calls == [("usage", "Bearer live-token"), ("refresh", "beta-token-refresh"), ("usage", "Bearer beta-new")]
         assert Path(mod.CLAUDE_CRED).read_bytes() == live, "live credentials changed"
         assert (accounts / "alpha.json").read_bytes() == alpha
         beta = json.loads((accounts / "beta.json").read_text(encoding="utf-8"))
@@ -275,11 +251,8 @@ def test_stale_inactive_account_refreshes_only_its_stash(tmp):
 
 
 def test_refresh_failure_omits_only_failed_account(tmp):
-    with setup(tmp, {"live-token": 10, "gamma-token": 60}, {
-        "beta-token-refresh": urllib.error.HTTPError(
-            "https://api.anthropic.com/v1/oauth/token", 400, "Bad Request", {},
-            io.BytesIO(b'{"error":"invalid_grant"}')),
-    }) as (mod, accounts, http):
+    with setup(tmp, {"live-token": 10, "gamma-token": 60}, {"beta-token-refresh": urllib.error.HTTPError(
+            "https://api.anthropic.com/v1/oauth/token", 400, "Bad Request", {}, io.BytesIO(b'{"error":"invalid_grant"}'))}) as (mod, accounts, http):
         install(accounts, beta_stale=True)
         old = (accounts / "beta.json").read_bytes()
         credentials(accounts / "gamma.json", "gamma-token")
@@ -290,8 +263,7 @@ def test_refresh_failure_omits_only_failed_account(tmp):
         assert set(got["errors"]) == {"claude:beta"}
         assert "HTTP 400" in got["errors"]["claude:beta"]
         assert (accounts / "beta.json").read_bytes() == old
-        assert http.calls == [("usage", "Bearer live-token"),
-                              ("refresh", "beta-token-refresh"), ("usage", "Bearer gamma-token")]
+        assert http.calls == [("usage", "Bearer live-token"), ("refresh", "beta-token-refresh"), ("usage", "Bearer gamma-token")]
 
 
 def test_unreadable_stash_is_named_and_other_accounts_report(tmp):
@@ -306,9 +278,7 @@ def test_unreadable_stash_is_named_and_other_accounts_report(tmp):
 
 
 def test_failed_stash_write_preserves_original(tmp):
-    with setup(tmp, {"live-token": 10}, {
-        "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "new-refresh"},
-    }) as (mod, accounts, _):
+    with setup(tmp, {"live-token": 10}, {"beta-token-refresh": {"access_token": "beta-new", "refresh_token": "new-refresh"}}) as (mod, accounts, _):
         install(accounts, beta_stale=True)
         old = (accounts / "beta.json").read_bytes()
         real_dump = json.dump
@@ -327,9 +297,7 @@ def test_failed_stash_write_preserves_original(tmp):
 
 
 def test_stash_replace_uses_same_directory_and_preserves_old_on_failure(tmp):
-    with setup(tmp, {"live-token": 10}, {
-        "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "new-refresh"},
-    }) as (mod, accounts, _):
+    with setup(tmp, {"live-token": 10}, {"beta-token-refresh": {"access_token": "beta-new", "refresh_token": "new-refresh"}}) as (mod, accounts, _):
         install(accounts, beta_stale=True)
         old = (accounts / "beta.json").read_bytes()
         real_replace = os.replace
@@ -373,9 +341,7 @@ def test_inactive_account_cache_survives_minute_polling_and_expires(tmp):
 
 def test_stale_live_token_still_refreshes_live_credentials(tmp):
     with setup(tmp, {"live-new": 20, "beta-token": 40}, {
-        "live-token-refresh": {"access_token": "live-new",
-                               "refresh_token": "live-refresh-new", "expires_in": 3600},
-    }) as (mod, accounts, http):
+            "live-token-refresh": {"access_token": "live-new", "refresh_token": "live-refresh-new", "expires_in": 3600}}) as (mod, accounts, http):
         install(accounts)
         alpha = (accounts / "alpha.json").read_bytes()
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
@@ -384,8 +350,7 @@ def test_stale_live_token_still_refreshes_live_credentials(tmp):
         assert got["claude_accounts"]["alpha"]["five_hour"]["pct"] == 20
         assert json.loads(Path(mod.CLAUDE_CRED).read_text(encoding="utf-8"))["claudeAiOauth"]["refreshToken"] == "live-refresh-new"
         assert (accounts / "alpha.json").read_bytes() == alpha
-        assert http.calls == [("refresh", "live-token-refresh"),
-                              ("usage", "Bearer live-new"), ("usage", "Bearer beta-token")]
+        assert http.calls == [("refresh", "live-token-refresh"), ("usage", "Bearer live-new"), ("usage", "Bearer beta-token")]
 
 
 def test_text_rows_follow_live_without_relabelling_it(tmp):
@@ -425,8 +390,7 @@ def test_account_errors_are_named_in_text_and_quiet_suppresses_them(tmp):
 def test_other_provider_selection_does_not_read_stashes(tmp):
     with setup(tmp) as (mod, accounts, http):
         install(accounts)
-        with mock.patch.object(mod, "query_kimi", return_value={}), \
-                redirect_stdout(io.StringIO()) as out:
+        with mock.patch.object(mod, "query_kimi", return_value={}), redirect_stdout(io.StringIO()) as out:
             rc = mod.main(["--kimi", "--json"])
         got = json.loads(out.getvalue())
         assert rc == 0 and "claude_accounts" not in got
@@ -436,10 +400,8 @@ def test_other_provider_selection_does_not_read_stashes(tmp):
 def test_live_entry_preserves_scoped_limits_and_omits_cache_metadata(tmp):
     with setup(tmp, {"beta-token": 40}) as (mod, accounts, http):
         install(accounts)
-        window = {"pct": 10.0, "resets_at": "reset", "resets_in": "1h",
-                  "pace_pct": 20.0, "recover_in": None}
-        live = mod._ClaudeReading(["alpha", None], {"five_hour": window, "weekly": window,
-                                                     "_scoped": [{"label": "7d:scoped", **window}], "_stale_age": 60})
+        window = {"pct": 10.0, "resets_at": "reset", "resets_in": "1h", "pace_pct": 20.0, "recover_in": None}
+        live = mod._ClaudeReading(["alpha", None], {"five_hour": window, "weekly": window, "_scoped": [{"label": "7d:scoped", **window}], "_stale_age": 60})
         original_query = mod.query_claude
 
         def query(*args, **kwargs):
@@ -448,9 +410,7 @@ def test_live_entry_preserves_scoped_limits_and_omits_cache_metadata(tmp):
         with mock.patch.object(mod, "query_claude", side_effect=query):
             rc, _, _, got = run_json(mod)
         assert rc == 0 and got["usage"]["claude"] == live
-        assert got["claude_accounts"]["alpha"] == {
-            "live": True, "five_hour": window, "weekly": window,
-            "_scoped": [{"label": "7d:scoped", **window}]}
+        assert got["claude_accounts"]["alpha"] == {"live": True, "five_hour": window, "weekly": window, "_scoped": [{"label": "7d:scoped", **window}]}
         assert http.calls == [("usage", "Bearer beta-token")]
 
 

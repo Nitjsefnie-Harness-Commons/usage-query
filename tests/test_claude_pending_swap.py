@@ -16,22 +16,17 @@ def pending_state(accounts, value=None):
 
 
 def seed_cache(path, pct, age=1000):
-    path.write_text(json.dumps({
-        "fetched_at": time.time() - age,
-        "data": {"five_hour": {"utilization": pct, "resets_at": None},
-                 "seven_day": {"utilization": pct + 1, "resets_at": None}},
-    }), encoding="utf-8")
+    path.write_text(json.dumps({"fetched_at": time.time() - age, "data": {"five_hour": {"utilization": pct, "resets_at": None},
+                                                                           "seven_day": {"utilization": pct + 1, "resets_at": None}}}), encoding="utf-8")
 
 
 def home_files(home):
-    return {str(path.relative_to(home)): path.read_bytes()
-            for path in Path(home).rglob("*") if path.is_file()}
+    return {str(path.relative_to(home)): path.read_bytes() for path in Path(home).rglob("*") if path.is_file()}
 
 
 def beta_setup(tmp):
     return setup(tmp, {"live-token": 10, "beta-token": 40, "beta-new": 55}, {
-        "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new", "expires_in": 3600},
-    })
+        "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new", "expires_in": 3600}})
 
 
 def beta_cases(tmp, values):
@@ -128,9 +123,7 @@ def test_pending_swap_reports_stale_cached_live_reading(tmp):
 
 
 def test_pending_recovery_during_live_refresh_cannot_spend_shared_pair(tmp):
-    with setup(tmp, {"beta-new": 55}, {
-        "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new", "expires_in": 3600},
-    }) as (mod, accounts, http):
+    with setup(tmp, {"beta-new": 55}, {"beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new", "expires_in": 3600}}) as (mod, accounts, http):
         install(accounts, beta_stale=True)
         Path(mod.CLAUDE_CRED).write_bytes((accounts / "beta.json").read_bytes())
         pending_state(accounts, {"from": "alpha", "to": "beta"})
@@ -161,8 +154,7 @@ def test_state_without_pending_allows_live_refresh(tmp):
         rc, raw, _, got = run_json(mod)
         assert rc == 0 and got["errors"] == {} and got["usage"]["claude"]["five_hour"]["pct"] == 25, raw
         assert_new_pair(Path(mod.CLAUDE_CRED))
-        assert http.calls == [("refresh", "live-token-refresh"), ("usage", "Bearer new-access"),
-                              ("usage", "Bearer beta-token")]
+        assert http.calls == [("refresh", "live-token-refresh"), ("usage", "Bearer new-access"), ("usage", "Bearer beta-token")]
 
 
 def test_marker_naming_state_file_uses_live_destination(tmp):
