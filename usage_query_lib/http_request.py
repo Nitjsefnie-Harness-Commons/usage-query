@@ -66,6 +66,16 @@ def _connection(base, deadline):
             self.fp.close()  # the stock reader has no deadline
             self.fp = io.BufferedReader(_Reader(sock, deadline))
 
+        _body_read = 0
+
+        def read(self, amt=None):  # shortcut: readinto/readline are uncapped; nothing here calls them
+            left = MAX_BODY + 1 - self._body_read
+            data = super().read(left if amt is None or amt < 0 else min(amt, left))
+            self._body_read += len(data)
+            if self._body_read > MAX_BODY:
+                raise BodyTooLarge(f"response body over {MAX_BODY} bytes")
+            return data
+
     class Connection(base):
         response_class = Response
 
