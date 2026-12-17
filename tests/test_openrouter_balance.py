@@ -186,6 +186,9 @@ def test_a_held_signal_ends_the_query_once_every_disposition_is_restored_and_one
                 raise AssertionError(f"SIGUSR1 did not end the query with {name} faked")
             except SystemExit as stop:
                 assert (stop.code, got, {sig: signal.getsignal(sig) for sig in before}) == (128 + signal.SIGUSR1, sent, before), (name, stop, got)
+        with mock.patch.object(signal, "signal", lambda sig, handler: real_signal(sig, handler if sig != signal.SIGUSR2 or handler is before[sig] else None)), suppress(TypeError):  # signal.signal refuses SIGUSR2's trap
+            mod.query_openrouter()
+        assert {sig: signal.getsignal(sig) for sig in before} == before, "a trap set before the refused one was left in place"
     finally:
         for sig, handler in original.items():
             real_signal(sig, handler)
