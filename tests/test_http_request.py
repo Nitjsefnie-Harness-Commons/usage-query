@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Provider requests end by a total deadline and refuse a body over the byte cap."""
 import errno
+import os
 import time
 import socket
 import ssl
@@ -8,11 +9,13 @@ import threading
 import traceback
 import urllib.error
 from contextlib import contextmanager, nullcontext, suppress
-from pathlib import Path
 from unittest import mock
 import _util
 
 DEADLINE, PAUSE, BOUND = 0.3, 0.03, 1.3  # a trickle of 200 bytes takes 6 s; the deadline ends it by BOUND
+_KEY, _TLS_SERVER, _TLS_CLIENT = os.urandom(32), ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER), ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # https on a key drawn per run: no certificate to commit
+_TLS_SERVER.set_psk_server_callback(lambda _: _KEY)
+_TLS_CLIENT.set_psk_client_callback(lambda _: ("usage-query", _KEY))  # a TLS 1.3 handshake fails with no identity
 
 
 def _load():
@@ -20,15 +23,15 @@ def _load():
 
 
 @contextmanager
-def _server(head, trickle=b""):
-    """A loopback server answering one request with `head` at once, then `trickle` a byte per PAUSE."""
+def _server(head, trickle=b"", tls=None):
+    """A loopback server answering one request with `head` at once, then `trickle` a byte per PAUSE: https on the `tls` context, or unopened on False."""
     listener, done = socket.create_server(("127.0.0.1", 0)), threading.Event()
     listener.settimeout(5)  # a client that never connects fails the test instead of hanging the suite
 
     def serve():
-        with suppress(OSError), listener.accept()[0] as conn:
+        with suppress(OSError), listener.accept()[0] as raw, (tls.wrap_socket(raw, server_side=True) if tls else raw) as conn:
             request = b""
-            while b"\r\n\r\n" not in request:
+            while tls is not False and b"\r\n\r\n" not in request:  # unopened https answers the ClientHello at once
                 request += conn.recv(4096) or b"\r\n\r\n"
             conn.sendall(head)
             for byte in trickle:
@@ -38,7 +41,7 @@ def _server(head, trickle=b""):
     worker = threading.Thread(target=serve)
     worker.start()
     try:
-        yield f"http://127.0.0.1:{listener.getsockname()[1]}/"
+        yield f"{'http' if tls is None else 'https'}://127.0.0.1:{listener.getsockname()[1]}/"
     finally:
         done.set()
         listener.close()
@@ -52,54 +55,51 @@ def _head(status, length):
 def test_a_body_reads_whole_up_to_the_cap_and_one_byte_over_is_refused_unread_past_it(tmp):
     del tmp
     http = _load()
-    assert Path(http.__file__).samefile(_util.script("http_request.py")), "not this checkout's http_request"
-    assert http.MAX_BODY == 1048576 and issubclass(http.BodyTooLarge, ValueError)
+    assert os.path.samefile(http.__file__, _util.script("http_request.py")) and http.MAX_BODY == 1048576 and issubclass(http.BodyTooLarge, ValueError), "not this checkout's http_request, or its cap changed"
     loads, real = [], ssl.SSLContext.load_default_certs
-    with mock.patch.object(ssl.SSLContext, "load_default_certs", lambda context, *args: loads.append(context) or real(context, *args)):
-        with _server(_head("200 OK", http.MAX_BODY) + b"a" * http.MAX_BODY) as url, http.urlopen(url, timeout=5) as response:
-            assert http.read(response) == b"a" * http.MAX_BODY
-        for status, extra in (("200 OK", 1), ("500 Internal Server Error", 100)):
-            with _server(_head(status, http.MAX_BODY + extra) + b"a" * (http.MAX_BODY + extra)) as url:
-                try:
-                    response = inner = http.urlopen(url, timeout=5)
-                except urllib.error.HTTPError as error:
-                    response, inner = error, error.fp
-                with response:
-                    with suppress(http.BodyTooLarge):
+    for tls, scheme in ((None, mock.patch.object(ssl.SSLContext, "load_default_certs", lambda context, *args: loads.append(context) or real(context, *args))), (_TLS_SERVER, mock.patch.object(http, "_tls_context", lambda: _TLS_CLIENT))):
+        with scheme:
+            with _server(_head("200 OK", http.MAX_BODY) + b"a" * http.MAX_BODY, tls=tls) as url, http.urlopen(url, timeout=5) as response:
+                assert http.read(response) == b"a" * http.MAX_BODY
+            for status, extra in (("200 OK", 1), ("500 Internal Server Error", 100)):
+                with _server(_head(status, http.MAX_BODY + extra) + b"a" * (http.MAX_BODY + extra), tls=tls) as url:
+                    try:
+                        response = inner = http.urlopen(url, timeout=5)
+                    except urllib.error.HTTPError as error:
+                        response, inner = error, error.fp
+                    with response, suppress(http.BodyTooLarge):
                         http.read(response)
-                        raise AssertionError(f"{status}: an over-cap body was read")
-                    assert inner.length == extra - 1, (status, inner.length)
-        with _server(_head("302 Found", http.MAX_BODY + 100) + b"a" * (http.MAX_BODY + 100)) as url, suppress(http.BodyTooLarge):
-            http.urlopen(url, timeout=5)  # urllib reads a redirect's body before following it
-            raise AssertionError("a redirect's over-cap body was read")
+                        raise AssertionError(f"{url} {status}: an over-cap body was read")
+                    assert inner.length == extra - 1, (url, status, inner.length)
+            with _server(_head("302 Found", http.MAX_BODY + 100) + b"a" * (http.MAX_BODY + 100), tls=tls) as url, suppress(http.BodyTooLarge):
+                http.urlopen(url, timeout=5)  # urllib reads a redirect's body before following it
+                raise AssertionError(f"{url}: a redirect's over-cap body was read")
     assert len(loads) <= 1, f"the default TLS context was built {len(loads)} times for 4 requests"
 
 
-def test_trickled_headers_a_trickled_body_and_a_stalled_lookup_fail_at_the_deadline(tmp):
+def test_a_stalled_lookup_and_a_trickled_handshake_headers_or_body_fail_at_the_deadline(tmp):
     del tmp
     http = _load()
     stalled = mock.patch.object(http.socket, "getaddrinfo", side_effect=lambda *_: time.sleep(BOUND + 1) or [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 9))])
+    lax_connect = mock.patch.object(socket.socket, "connect", lambda sock, target, real=socket.socket.connect: real(sock, target) or sock.settimeout(BOUND))  # only the handshake's own share of the deadline can end it in time
     read_deadline_only = mock.patch.object(http, "_remaining", lambda deadline, real=http._remaining: real(deadline) if traceback.extract_stack(limit=2)[0].name == "readinto" else BOUND)  # a loaded machine can pass DEADLINE before sending
-    headers, body = _server(b"", b"HTTP/1.1 200 OK\r\n" + b"X: y\r\n" * 33), _server(_head("200 OK", 200), b"a" * 200)
-    for case, server, patch in (("headers", headers, read_deadline_only), ("body", body, read_deadline_only), ("lookup", nullcontext("http://127.0.0.1:9/"), stalled)):
-        with patch, server as url:
+    trickles = [(case, _server(head, trickle, tls), read_deadline_only) for tls in (None, _TLS_SERVER) for case, head, trickle in (("headers", b"", b"HTTP/1.1 200 OK\r\n" + b"X: y\r\n" * 33), ("body", _head("200 OK", 200), b"a" * 200))]
+    for case, server, patch in [*trickles, ("lookup", nullcontext("http://127.0.0.1:9/"), stalled), ("handshake", _server(b"", b"\x16\x03\x03\x40\x00" + bytes(195), False), lax_connect)]:
+        with mock.patch.object(http, "_tls_context", lambda: _TLS_CLIENT), patch, server as url:
             started = time.monotonic()
             try:
                 with http.urlopen(url, timeout=DEADLINE) as response:
                     http.read(response)
-                raise AssertionError(f"{case}: no timeout")
-            except (TimeoutError, urllib.error.URLError) as error:  # only the lookup stalls before sending; the message is built only on a failure
-                assert isinstance(getattr(error, "reason", error), TimeoutError) and http.never_sent(error) is (patch is stalled), f"{case}: {''.join(traceback.format_exception(error))}"
-            assert time.monotonic() - started < BOUND, (case, time.monotonic() - started)
+                raise AssertionError(f"{case} {url}: no timeout")
+            except (TimeoutError, urllib.error.URLError) as error:  # the lookup and the handshake come before sending
+                assert isinstance(getattr(error, "reason", error), TimeoutError) and http.never_sent(error) is (patch is not read_deadline_only) and time.monotonic() - started < BOUND, f"{case} {url} after {time.monotonic() - started:.2f} s: {''.join(traceback.format_exception(error))}"
 
 
 def test_only_a_failure_before_the_request_was_handed_over_counts_as_never_sent(tmp):
     del tmp
     http, unsent = _load(), urllib.error.URLError
-    before = [TimeoutError("timed out"), socket.gaierror(-2, "Name or service not known"), ConnectionRefusedError(111, "Connection refused")]
-    before += [OSError(code, "unreachable") for code in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN)]
-    after = [TimeoutError("The read operation timed out"), unsent(ConnectionResetError(104, "reset")), unsent(OSError(errno.EACCES, "denied")), unsent("network unreachable"), RuntimeError("boom")]
-    after += [urllib.error.HTTPError("https://token.invalid/", 400, "Bad Request", {}, None), unsent(ssl.SSLError("handshake"))]
+    before = [TimeoutError("timed out"), socket.gaierror(-2, "Name or service not known"), ConnectionRefusedError(111, "Connection refused"), *(OSError(code, "unreachable") for code in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN))]
+    after = [TimeoutError("The read operation timed out"), unsent(ConnectionResetError(104, "reset")), unsent(OSError(errno.EACCES, "denied")), unsent("network unreachable"), RuntimeError("boom"), urllib.error.HTTPError("https://token.invalid/", 400, "Bad Request", {}, None), unsent(ssl.SSLError("handshake"))]
     assert [error for error in map(unsent, before) if not http.never_sent(error)] == [], "a failure before sending stayed an error"
     assert [error for error in after if http.never_sent(error)] == [], "a failure that may have sent the token counts as never sent"
 
