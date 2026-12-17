@@ -23,10 +23,7 @@ class Response(io.BytesIO):
 
 def credentials(path, token, stale=False):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({
-        "claudeAiOauth": {"accessToken": token, "refreshToken": token + "-refresh",
-                          "expiresAt": (time.time() + (-60 if stale else 3600)) * 1000, "keep": "value"},
-        "keep": "outer"}), encoding="utf-8")
+    path.write_text(json.dumps({"claudeAiOauth": {"accessToken": token, "refreshToken": token + "-refresh", "expiresAt": (time.time() + (-60 if stale else 3600)) * 1000, "keep": "value"}, "keep": "outer"}), encoding="utf-8")
     return path.read_bytes()
 
 
@@ -51,8 +48,7 @@ class HTTP:  # pylint: disable=too-few-public-methods
             pct = self.tokens[token]
             if isinstance(pct, Exception):
                 raise pct
-            return Response({"five_hour": {"utilization": pct, "resets_at": None},
-                             "seven_day": {"utilization": pct + 1, "resets_at": None}})
+            return Response({"five_hour": {"utilization": pct, "resets_at": None}, "seven_day": {"utilization": pct + 1, "resets_at": None}})
         if req.full_url == self.mod.CLAUDE_OAUTH_TOKEN_URL:
             assert req.get_method() == "POST"
             body = json.loads(req.data)
@@ -201,10 +197,7 @@ def test_inactive_scoped_weekly_limits_are_in_account_json(tmp):
         rc, raw, err, got = run_json(mod)
         assert rc == 0 and err == "", (rc, raw, err)
         beta = got["claude_accounts"]["beta"]
-        assert beta.get("_scoped") == [
-            {"label": "7d:Model Two", "pct": 73.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": None, "recover_in": None},
-            {"label": "7d:Model One", "pct": 39.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": None, "recover_in": None},
-        ], "inactive scoped limits were dropped or changed"
+        assert beta.get("_scoped") == [{"label": "7d:Model Two", "pct": 73.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": None, "recover_in": None}, {"label": "7d:Model One", "pct": 39.0, "resets_at": "no reset scheduled (window inactive)", "resets_in": "—", "pace_pct": None, "recover_in": None}], "inactive scoped limits were dropped or changed"
         assert got["claude_accounts"]["alpha"].get("_scoped") == got["usage"]["claude"]["_scoped"]
         assert [row["pct"] for row in got["usage"]["claude"]["_scoped"]] == [23, 31]
         assert set(got["usage"]) == {"claude"}
@@ -217,8 +210,7 @@ def test_inactive_scoped_rows_follow_account_windows_in_text(tmp):
         assert rc == 0 and err == "", (rc, text, err)
         lines = text.splitlines()
         scoped = [line for line in lines if "7d:Model " in line]
-        assert [line.split()[:3] for line in scoped] == [["7d:Model", "One", "23%"], ["7d:Model", "Two", "31%"], ["7d:Model", "Two", "73%"], ["7d:Model", "One", "39%"]], \
-            "inactive scoped text rows were dropped or reordered"
+        assert [line.split()[:3] for line in scoped] == [["7d:Model", "One", "23%"], ["7d:Model", "Two", "31%"], ["7d:Model", "Two", "73%"], ["7d:Model", "One", "39%"]], "inactive scoped text rows were dropped or reordered"
         assert lines[5].startswith("Claude beta")
         assert lines[6].split()[0] == "7d"
         assert lines[7:9] == scoped[2:]

@@ -16,8 +16,7 @@ def pending_state(accounts, value=None):
 
 
 def seed_cache(path, pct, age=1000):
-    path.write_text(json.dumps({"fetched_at": time.time() - age, "data": {"five_hour": {"utilization": pct, "resets_at": None},
-                                                                           "seven_day": {"utilization": pct + 1, "resets_at": None}}}), encoding="utf-8")
+    path.write_text(json.dumps({"fetched_at": time.time() - age, "data": {"five_hour": {"utilization": pct, "resets_at": None}, "seven_day": {"utilization": pct + 1, "resets_at": None}}}), encoding="utf-8")
 
 
 def home_files(home):
@@ -223,8 +222,7 @@ def test_a_switch_during_the_token_read_files_no_reading_under_the_wrong_account
         with mock.patch.object(mod, "query_claude", side_effect=lambda *a, q=mod.query_claude, **k: q(*a, **k) if a else (q(**k), switch("alpha", "live-token"))[0]):
             got = run_json(mod)[3]
         assert (got["usage"]["claude"]["five_hour"]["pct"], got["claude_accounts"]["alpha"]["live"], got["claude_accounts"]["alpha"]["five_hour"]["pct"]) == (77, True, 10), got
-        assert http.calls == [("usage", "Bearer live-token"), ("usage", "Bearer live-token"), ("usage", "Bearer other-token"), ("probe", "other-token"), ("usage", "Bearer limited-token"),
-                              ("usage", "Bearer limited-token"), ("probe", "limited-token"), ("usage", "Bearer live-token"), ("usage", "Bearer beta-token"), ("usage", "Bearer beta-token"), ("usage", "Bearer live-token"), ("usage", "Bearer other-token")]
+        assert http.calls == [("usage", "Bearer live-token"), ("usage", "Bearer live-token"), ("usage", "Bearer other-token"), ("probe", "other-token"), ("usage", "Bearer limited-token"), ("usage", "Bearer limited-token"), ("probe", "limited-token"), ("usage", "Bearer live-token"), ("usage", "Bearer beta-token"), ("usage", "Bearer beta-token"), ("usage", "Bearer live-token"), ("usage", "Bearer other-token")]
 
 
 if __name__ == "__main__":

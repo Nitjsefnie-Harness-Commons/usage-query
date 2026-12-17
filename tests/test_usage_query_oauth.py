@@ -100,22 +100,7 @@ def _wham_payload(now=None):
     """The backend usage payload, in the snake_case shape the endpoint really
     returns (field-for-field as observed live, with the timestamps relative)."""
     now = int(time.time() if now is None else now)
-    return {
-        "plan_type": "pro",
-        "rate_limit": {
-            "allowed": True, "limit_reached": False,
-            "primary_window": {"used_percent": 95, "limit_window_seconds": 604800, "reset_after_seconds": 401797, "reset_at": now + 401797},
-            "secondary_window": None,
-        },
-        "additional_rate_limits": [{
-            "limit_name": "GPT-Codex-Spark", "metered_feature": "codex_bengalfox",
-            "rate_limit": {
-                "primary_window": {"used_percent": 0, "limit_window_seconds": 18000, "reset_at": now + 18000},
-                "secondary_window": {"used_percent": 4, "limit_window_seconds": 604800, "reset_at": now + 604800},
-            },
-        }],
-        "rate_limit_reset_credits": {"available_count": 1, "applicable_available_count": 1},
-    }
+    return {"plan_type": "pro", "rate_limit": {"allowed": True, "limit_reached": False, "primary_window": {"used_percent": 95, "limit_window_seconds": 604800, "reset_after_seconds": 401797, "reset_at": now + 401797}, "secondary_window": None}, "additional_rate_limits": [{"limit_name": "GPT-Codex-Spark", "metered_feature": "codex_bengalfox", "rate_limit": {"primary_window": {"used_percent": 0, "limit_window_seconds": 18000, "reset_at": now + 18000}, "secondary_window": {"used_percent": 4, "limit_window_seconds": 604800, "reset_at": now + 604800}}}], "rate_limit_reset_credits": {"available_count": 1, "applicable_available_count": 1}}
 
 
 def _fake_jwt(exp):
@@ -129,14 +114,7 @@ def _fake_jwt(exp):
 
 def _write_codex_auth(path, exp_delta, **overrides):
     """A ~/.codex/auth.json in the shape codex writes (read off a live file)."""
-    auth = {
-        "auth_mode": "chatgpt", "OPENAI_API_KEY": None,
-        "tokens": {
-            "id_token": _fake_jwt(time.time() + 86400), "access_token": _fake_jwt(time.time() + exp_delta),
-            "refresh_token": "refresh-token-old", "account_id": "account-123",
-        },
-        "last_refresh": "2026-01-01T00:00:00.000000Z", "keep_me": "untouched",
-    }
+    auth = {"auth_mode": "chatgpt", "OPENAI_API_KEY": None, "tokens": {"id_token": _fake_jwt(time.time() + 86400), "access_token": _fake_jwt(time.time() + exp_delta), "refresh_token": "refresh-token-old", "account_id": "account-123"}, "last_refresh": "2026-01-01T00:00:00.000000Z", "keep_me": "untouched"}
     auth.update(overrides)
     Path(path).write_text(json.dumps(auth, indent=2), encoding="utf-8")
     os.chmod(path, 0o600)
