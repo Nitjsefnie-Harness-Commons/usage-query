@@ -64,7 +64,7 @@ def test_a_failed_probe_waits_one_cache_ttl_and_a_success_clears_the_backoff(tmp
         return got, get, json.load(open(cache, encoding="utf-8"))
     for probes, change in enumerate((lambda r: {"backoff": {"streak": 1, "until": time.time() + 3000}}, lambda r: {"probe_failed_at": r["probe_failed_at"] - ttl}), 1):
         got, get, record = step(hold, change, runs=3)  # three runs in the backoff send one probe, and one more once it is a TTL old
-        assert (get.call_count, probe.call_count, record["backoff"]["streak"]) == (0, probes, 1) and "backing off" in got["_stale_error"] and got["_scoped_unread"] == got["_stale_error"], got  # no limits[] cached anywhere
+        assert (get.call_count, probe.call_count, record["backoff"]["streak"]) == (0, probes, 1) and "backing off" in got["_stale_error"] and got["_scoped_unread"] == got["_stale_error"] and mod._table_rows("Claude", got)[0][0].count("backing off") == 1, got  # no limits[] cached anywhere; the name says it once
         assert 3600 <= got["_stale_age"] < 3660 and 3600 <= time.time() - record["fetched_at"] < 3660, (got, record)
     got, get, record = step(throttled(), lambda r: {"backoff": {**r["backoff"], "until": 0}})  # retried at its expiry, the probe still held
     assert (get.call_count, probe.call_count, record["backoff"]["streak"], "probe_failed_at" in record, got["weekly"]["pct"]) == (1, 2, 2, True, 8) and "429" in got["_stale_error"], record

@@ -879,9 +879,9 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
                 _write_cache(cache_path, data, same(account))
             except Exception as e:
                 if getattr(e, "code", None) == 429 and isinstance(e, urllib.error.HTTPError):
-                    cache_store.write_backoff(cache_path, c, same(account), cache_store.retry_after_header(e))
+                    until = cache_store.write_backoff(cache_path, c, same(account), cache_store.retry_after_header(e))
                     record = cache_store.read(cache_path, cache_ttl, account)[0]
-                    note = cache_store.hold_note(record)
+                    note = cache_store.hold_note({"backoff": {"until": until}})
                     try:
                         data = probe(record, lambda: token)
                     except _ClaudeSwitched:
@@ -2255,11 +2255,11 @@ def _table_rows(account, res):
     PACE flag, reset timestamp (tz note moved to a shared footnote) and
     time-to-reset, plus the cached-age marker on the account name (with
     `; refresh failed: <error>` after the age when a live fetch raised) and
-    `per-model caps not read: <reason>` for an unread _scoped list. Window labels
-    are duration-style throughout (5h, 7d, and e.g. 7d:Fable for a scoped weekly)."""
+    `per-model caps not read: <reason>` for an unread _scoped list (no reason when it
+    is the refresh error already shown). Window labels are duration-style (5h, 7d, 7d:Fable)."""
     stale, failed, unread = res.get("_stale_age"), res.get("_stale_error"), res.get("_scoped_unread")
     notes = [f"cached {stale}s" + (f"; refresh failed: {failed}" if failed else "")] if stale else []
-    notes += [f"per-model caps not read: {unread}"] if unread else []
+    notes += ["per-model caps not read" + ("" if stale and unread == failed else f": {unread}")] if unread else []
     name = account + (f" ({'; '.join(notes)})" if notes else "")
     # The banked-resets annotation is one shape for every provider; only its
     # placement differs. z.ai's weekly reset restores the weekly window, so it
