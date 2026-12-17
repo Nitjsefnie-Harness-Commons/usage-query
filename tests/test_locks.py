@@ -53,7 +53,6 @@ def most_holders_reclaiming(path, take, remove):
             time.sleep(0.3)
             with guard:
                 count[0] -= 1
-
     with mock.patch.object(os, "stat", side_effect=stat), mock.patch.object(os, remove, side_effect=removing):
         _, errors = contend(hold)
     return count[1], errors
@@ -118,7 +117,6 @@ def posts_beside_a_live_holder(tmp, name, call):
         posting.set()
         assert release.wait(WAIT)
         raise OSError("released")
-
     with mock.patch(_util.URLOPEN, side_effect=post), mock.patch.object(mod, "_kimi_client_id", return_value="client"):
         first, _ = started(getattr(mod, call))
         assert posting.wait(WAIT), name
@@ -153,7 +151,6 @@ def test_a_lock_directory_released_between_mkdir_and_stat_is_taken(tmp):
         if os.fspath(target) == path and not released:
             released.append(os.rmdir(path))
         return real_stat(target, *args, **kwargs)
-
     with mock.patch.object(os, "stat", side_effect=stat):
         assert mod.locks.mkdir_lock(path, 60) is True
     assert released and os.path.isdir(path)
