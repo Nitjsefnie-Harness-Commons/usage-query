@@ -687,7 +687,10 @@ def _save_claude_cred(full, destination, account_name, sent, errors, pending, ou
                     _claude_log_refresh(account_name, sent, destination,
                                         f"write_skipped_newer rt_new={rotated}")
                     return oa["accessToken"]
-                destination = stash
+                destination, stash_token = stash, None
+                with suppress(Exception):
+                    stash_token = claude_rotation.stored(stash)
+                pending = claude_rotation.moved(pending, stash, _token_fingerprint(stash_token), oa)
                 _replace_claude_cred(full, destination, pending)
     except Exception:
         _claude_log_refresh(account_name, sent, destination, f"write_failed rt_new={rotated}")
@@ -761,10 +764,12 @@ def _claude_refresh_stash(cred_path, errors):
 
 def _claude_adopt_or_grant(full, cred_path, account_name, source, errors):
     stored = (full.get("claudeAiOauth") or {}).get("refreshToken")
-    found = claude_rotation.adopt(source, _token_fingerprint(stored))
+    directory, replaces = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts"), _token_fingerprint(stored)
+    found = claude_rotation.adopt((os.path.dirname(source), os.path.dirname(CLAUDE_CRED), directory), replaces,
+                                  claude_rotation.held(CLAUDE_CRED, directory, _token_fingerprint))
     if found:
         full = {**full, "claudeAiOauth": found[1]}
-        _save_claude_cred(full, source, account_name, stored, errors, found[0], "adopted")
+        _save_claude_cred(full, source, account_name, stored, errors, claude_rotation.moved(found[0], source, replaces, found[1]), "adopted")
     return _claude_fresh_access(full) or _claude_refresh_grant(full, cred_path, account_name, source, errors)
 
 
