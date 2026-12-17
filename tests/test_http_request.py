@@ -2,6 +2,7 @@
 """Provider requests end by a total deadline and refuse a body over the byte cap."""
 import time
 import socket
+import ssl
 import threading
 import urllib.error
 from contextlib import contextmanager, nullcontext, suppress
@@ -51,22 +52,25 @@ def test_a_body_reads_whole_up_to_the_cap_and_one_byte_over_is_refused_unread_pa
     http = _load()
     assert Path(http.__file__).samefile(_util.script("http_request.py")), "not this checkout's http_request"
     assert http.MAX_BODY == 1048576 and issubclass(http.BodyTooLarge, ValueError)
-    with _server(_head("200 OK", http.MAX_BODY) + b"a" * http.MAX_BODY) as url, http.urlopen(url, timeout=5) as response:
-        assert http.read(response) == b"a" * http.MAX_BODY
-    for status, extra in (("200 OK", 1), ("500 Internal Server Error", 100)):
-        with _server(_head(status, http.MAX_BODY + extra) + b"a" * (http.MAX_BODY + extra)) as url:
-            try:
-                response = inner = http.urlopen(url, timeout=5)
-            except urllib.error.HTTPError as error:
-                response, inner = error, error.fp
-            with response:
-                with suppress(http.BodyTooLarge):
-                    http.read(response)
-                    raise AssertionError(f"{status}: an over-cap body was read")
-                assert inner.length == extra - 1, (status, inner.length)
-    with _server(_head("302 Found", http.MAX_BODY + 100) + b"a" * (http.MAX_BODY + 100)) as url, suppress(http.BodyTooLarge):
-        http.urlopen(url, timeout=5)  # urllib reads a redirect's body before following it
-        raise AssertionError("a redirect's over-cap body was read")
+    loads, real = [], ssl.SSLContext.load_default_certs
+    with mock.patch.object(ssl.SSLContext, "load_default_certs", lambda context, *args: loads.append(context) or real(context, *args)):
+        with _server(_head("200 OK", http.MAX_BODY) + b"a" * http.MAX_BODY) as url, http.urlopen(url, timeout=5) as response:
+            assert http.read(response) == b"a" * http.MAX_BODY
+        for status, extra in (("200 OK", 1), ("500 Internal Server Error", 100)):
+            with _server(_head(status, http.MAX_BODY + extra) + b"a" * (http.MAX_BODY + extra)) as url:
+                try:
+                    response = inner = http.urlopen(url, timeout=5)
+                except urllib.error.HTTPError as error:
+                    response, inner = error, error.fp
+                with response:
+                    with suppress(http.BodyTooLarge):
+                        http.read(response)
+                        raise AssertionError(f"{status}: an over-cap body was read")
+                    assert inner.length == extra - 1, (status, inner.length)
+        with _server(_head("302 Found", http.MAX_BODY + 100) + b"a" * (http.MAX_BODY + 100)) as url, suppress(http.BodyTooLarge):
+            http.urlopen(url, timeout=5)  # urllib reads a redirect's body before following it
+            raise AssertionError("a redirect's over-cap body was read")
+    assert len(loads) <= 1, f"the default TLS context was built {len(loads)} times for 4 requests"
 
 
 def test_trickled_headers_a_trickled_body_and_a_stalled_lookup_fail_at_the_deadline(tmp):
