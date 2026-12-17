@@ -87,7 +87,9 @@ through its stash path and `.<name>.usage-cache`. When the live query itself
 failed, including when the switch landed inside it, the live name gets no entry
 and no `claude:<name>` error; `errors.claude` names the failure. Each account also retains
 the reading's optional `_scoped` list, in the same shape as
-`usage.claude._scoped`; readings without scoped limits omit that key.
+`usage.claude._scoped`, and its `_stale_age` and `_stale_error`, so an inactive
+account served from an old cache is marked in its table row as the live one is;
+a reading without one of these omits that key.
 Inactive accounts use
 their stash's token, refreshing stale credentials atomically into that same
 account's current credential file with mode `0600`. Every Claude refresh holds
