@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 import _util
 
-DEADLINE, PAUSE, BOUND = 0.3, 0.03, 2.0  # a trickle of 200 bytes takes 6 s; the deadline ends it by BOUND
+DEADLINE, PAUSE, BOUND = 0.3, 0.03, 1.3  # a trickle of 200 bytes takes 6 s; the deadline ends it by BOUND
 
 
 def _load():
@@ -20,6 +20,7 @@ def _load():
 def _server(head, trickle=b""):
     """A loopback server answering one request with `head` at once, then `trickle` a byte per PAUSE."""
     listener, done = socket.create_server(("127.0.0.1", 0)), threading.Event()
+    listener.settimeout(5)  # a client that never connects fails the test instead of hanging the suite
 
     def serve():
         with suppress(OSError), listener.accept()[0] as conn:
