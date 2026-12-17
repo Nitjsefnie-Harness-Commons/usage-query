@@ -129,12 +129,12 @@ modification time to a whole even second 3 to 5 seconds back, which every
 filesystem stores exactly (FAT keeps only even seconds) and which is older than
 any directory made since, even by a filesystem clock up to a second behind, so
 a directory another holder makes again after a reclaim, even at the same inode,
-is neither touched nor removed. A lock already gone is no error. A lock this run made but could not finish taking
-(its owner nonce could not be written, or one of Claude Code's directories was
-gone before the hold began) is removed at once instead of being left for the
-reclaim. The switcher and Claude Code take no such OS lock, so after a reclaim
-by age one of them can still hold a lock alongside a usage-query run. A
-timeout on Claude Code's refresh lock or on
+is neither touched nor removed. A lock already gone is no error. A lock this
+run made but could not finish taking (its owner nonce could not be written,
+or one of Claude Code's directories was gone before the hold began) is removed
+at once instead of being left for the reclaim. The switcher and Claude Code
+take no such OS lock, so after a reclaim by age one of them can still hold a
+lock alongside a usage-query run. A timeout on Claude Code's refresh lock or on
 the accounts lock (and only those) stops the query before a refresh grant and
 serves the last cached reading, labelled stale. A storage-write-lock timeout
 comes after the grant, so the rotated pair is still written, without that lock
