@@ -2215,7 +2215,7 @@ def query_codex(errors=None):
     A failed live fetch serves the last cached payload however stale, tagged
     with '_stale_age' (seconds) and '_stale_error' (the failure, as
     '<ExceptionType>: <message>', the form `errors` uses); raises if none.
-    A usage 429 (a refresh error is raised from None) holds later runs off the backend (cache_store.serve_held).
+    A usage 429 (a refresh's is raised from None) holds off later runs (serve_held).
     A machine with no Codex credentials raises ProviderNotConfigured before
     the cache is read, so a removed install's leftover cache never reports."""
     _require_configured("Codex", CODEX_AUTH)
