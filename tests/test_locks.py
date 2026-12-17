@@ -98,6 +98,15 @@ def test_a_release_leaves_a_lock_reclaimed_from_under_it(tmp):
     assert Path(lock).read_text(encoding="utf-8") == "2 0 switcher\n"
 
 
+def test_a_release_on_a_two_second_mtime_filesystem_leaves_a_lock_made_again_in_its_second(tmp):
+    mod, _, storage = claude_home(tmp, "locks_coarse")
+    real, even = os.stat, 2 * 10**9  # FAT keeps mtimes in whole even seconds; one inode number stands for its reuse
+    with mock.patch.object(os, "stat", lambda *a: os.stat_result((real(*a)[0], 1, *real(*a)[2:]), {"st_mtime": real(*a).st_mtime_ns // even * 2, "st_mtime_ns": real(*a).st_mtime_ns // even * even})), mod._claude_storage_write_lock():
+        os.rmdir(storage)  # made again within the even second the release's stamp was taken in
+        os.mkdir(storage)
+    assert os.path.isdir(storage), "a release removed a lock made again in the second of its stamp"
+
+
 def posts_beside_a_live_holder(tmp, name, call):
     """Refresh tokens POSTed by a run while a first run is mid-POST under the lock."""
     mod, posts, posting, release = _util.load(QUERY, "locks_held_" + name), [], threading.Event(), threading.Event()

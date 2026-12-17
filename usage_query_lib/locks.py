@@ -93,8 +93,8 @@ def mkdir_lock(path, stale):
 
 
 def _stamp(path):
-    """Set an mtime older than any directory made from now on, in even seconds every filesystem keeps exactly."""
-    stamp = int(time.time()) // 2 * 2 - 2
+    """Even seconds (kept exactly everywhere), below any later mkdir's mtime on a clock 1 s behind."""
+    stamp = int(time.time() - 1) // 2 * 2 - 2
     os.utime(path, (stamp, stamp))
     return stamp * 10**9
 
