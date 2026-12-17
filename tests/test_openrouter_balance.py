@@ -107,8 +107,10 @@ def test_timeout_stops_the_helper_and_its_children_and_keeps_usage(tmp):
     got, elapsed = json.loads(raw), time.monotonic() - start
     assert rc == 1 and got["usage"] == {"claude": {}} and "openrouter" not in got and elapsed < 55, (elapsed, raw)
     assert set(got["errors"]) == {"openrouter"} and "TimeoutExpired" in got["errors"]["openrouter"]
-    if os.name == "posix":  # Windows has no process group to kill; there only the helper is stopped
+    if os.name == "posix":
         assert_child_stopped(helper)
+    else:  # Windows has no process group to kill: only the helper is stopped, so its child is stopped here (TerminateProcess)
+        os.kill(wait_for_start(helper), signal.SIGTERM)
 
 
 def signal_once_started(helper, sig, ended):
@@ -124,6 +126,7 @@ def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
     mod.TIMEOUT = 60  # beyond signal_once_started's deadline, so a slow start is never mistaken for the helper timing out
     for sig, raised in ((signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, SystemExit), (signal.SIGHUP, SystemExit), (signal.SIGQUIT, SystemExit), (signal.SIGUSR1, SystemExit), *((getattr(signal, name), SystemExit) for name in ("SIGPWR", "SIGSTKFLT", "SIGPOLL", "SIGRTMIN", "SIGRTMAX") if hasattr(signal, name))):
         (helper.parent / "started").unlink(missing_ok=True)
+        inherited = signal.signal(sig, signal.default_int_handler if raised is KeyboardInterrupt else signal.SIG_DFL)  # as the interpreter sets it, also when this run inherited it ignored
         (sender := threading.Thread(target=signal_once_started, args=(helper, sig, ended := threading.Event()))).start()
         try:
             run(mod)
@@ -133,6 +136,7 @@ def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
         finally:
             ended.set()
             sender.join()
+            signal.signal(sig, inherited)
         assert_child_stopped(helper)
 
 
@@ -166,7 +170,7 @@ def test_a_held_signal_waits_for_every_restore_and_dispositions_set_elsewhere_ar
         _util.skip("signalling this process is POSIX-only")
     mod, _ = setup(tmp, "")
     real, real_signal, got, original = subprocess.Popen.communicate, signal.signal, [], {sig: signal.getsignal(sig) for sig in mod.helper_process.TRAPPED}
-    before = original | {signal.SIGINT: signal.default_int_handler, signal.SIGHUP: signal.SIG_IGN, signal.SIGTERM: lambda signum, _frame: got.append(signum)}  # SIGINT as Python sets it, also when this run inherited it ignored
+    before = original | {signal.SIGINT: signal.default_int_handler, signal.SIGUSR1: signal.SIG_DFL, signal.SIGUSR2: signal.SIG_DFL, signal.SIGHUP: signal.SIG_IGN, signal.SIGTERM: lambda signum, _frame: got.append(signum)}  # SIGINT, SIGUSR1 and SIGUSR2 as the interpreter sets them, also when this run inherited them ignored
 
     def popen(*_args, **_kwargs):  # SIGUSR1 while the helper starts, which then fails
         os.kill(os.getpid(), signal.SIGUSR1)
@@ -182,7 +186,7 @@ def test_a_held_signal_waits_for_every_restore_and_dispositions_set_elsewhere_ar
             os.kill(os.getpid(), signal.SIGUSR1)
         return real_signal(sig, handler)
     try:
-        for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+        for sig in (signal.SIGINT, signal.SIGUSR1, signal.SIGUSR2, signal.SIGHUP, signal.SIGTERM):
             real_signal(sig, before[sig])
         for target, name, fake, restoring, sent in ((subprocess, "Popen", popen, real_signal, []), (subprocess.Popen, "communicate", communicate, restore, [signal.SIGTERM])):
             try:
