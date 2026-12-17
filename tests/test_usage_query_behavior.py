@@ -94,7 +94,6 @@ def _assert_provider_selection(mod, flag, selected):
     def result(name):
         calls[name] = calls.get(name, 0) + 1
         return {"five_hour": {"pct": 1}}
-
     with mock.patch.object(mod, "query_claude", side_effect=lambda **_kwargs: result("claude")), mock.patch.object(mod, "query_kimi", side_effect=lambda **_kwargs: result("kimi")), mock.patch.object(mod, "query_codex", side_effect=lambda **_kwargs: result("codex")), mock.patch.object(mod, "query_zai", side_effect=lambda: result("zai")):
         output = io.StringIO()
         with redirect_stdout(output):
@@ -550,7 +549,6 @@ def test_zai_query_reads_the_clock_once_for_billing_and_label(tmp):
     def note(now=None):
         seen["note"] = now
         return "peak 1x"
-
     with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), mock.patch.object(mod, "_zai_billing_status", billing), mock.patch.object(mod, "_zai_peak_note", note):
         mod.query_zai()
     assert seen["billing"] is not None and seen["billing"] == seen["note"]

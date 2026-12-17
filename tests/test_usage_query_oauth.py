@@ -42,7 +42,6 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
         sent["body"] = dict(urllib.parse.parse_qsl(req.data.decode("utf-8")))
         _write_kimi_cred(cred, dict(json.loads(Path(cred).read_text(encoding="utf-8")), added_meanwhile="kept"))
         return _FakeResponse({"access_token": "access-token-new", "refresh_token": "refresh-token-new", "expires_in": 900, "token_type": "Bearer"})
-
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
         assert mod._kimi_access_token() == "access-token-new"
 
@@ -149,7 +148,6 @@ def test_codex_never_reaches_for_the_codex_cli(tmp):
         payload = _wham_payload()
         payload["rate_limit_reset_credits"] = {"available_count": 0}
         return payload
-
     with mock.patch.object(subprocess, "run", side_effect=AssertionError("Codex spawned a process")), mock.patch.object(subprocess, "Popen", side_effect=AssertionError("Codex spawned a process")), mock.patch.object(mod, "_get_retry", side_effect=fetch):
         assert mod._codex_rate_limits()["rateLimits"]["primary"]["usedPercent"] == 95
     assert calls == ["https://chatgpt.com/backend-api/wham/usage"]
@@ -209,7 +207,6 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
         sent["body"] = json.loads(req.data.decode("utf-8"))
         _write_codex_auth(auth, -60, tokens={"refresh_token": "", "account_id": "account-123"}, added_meanwhile="kept")
         return _FakeResponse({"id_token": "id-token-new", "access_token": "access-token-new", "refresh_token": "refresh-token-new"})
-
     seen = {}
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
         got = mod._codex_rate_limits()
@@ -254,7 +251,6 @@ def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
             if len(calls) == 1:
                 raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, None)
         return _wham_payload()
-
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=flaky):
         got = mod._codex_rate_limits()
     assert len(calls) == 2 and calls[1] == "Bearer access-token-new" and got["rateLimits"]["limitId"] == "codex"
