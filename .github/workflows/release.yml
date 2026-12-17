@@ -1,9 +1,8 @@
 name: release
 
-# Publishes the wheel a consumer installs. The checksum file is not optional
-# decoration: an installer that fetches "the newest release" has no other way
-# to prove it got the artifact this workflow built, so SHA256SUMS ships beside
-# the wheel and the installer verifies against it before installing.
+# Publishes the wheel a consumer installs. SHA256SUMS ships beside it so a
+# download can be checked against the file published with it; the `publish`
+# job's build-provenance attestation ties the wheel to this workflow and commit.
 #
 # Three jobs: `verify` and `build` run repository code with read-only
 # permissions; `publish` holds the write token and runs none.

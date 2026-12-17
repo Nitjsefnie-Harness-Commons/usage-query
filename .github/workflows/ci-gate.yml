@@ -1,9 +1,9 @@
 name: ci gate
 
-# One workflow calls every gate so one check, `aggregate`, can be required:
-# a gate with its own path filter reports nothing on a commit it skips.
-# classify skips code checks for docs-only changes and actionlint unless a
-# workflow, dependabot.yml or the zizmor pin changed. Secrets: any file.
+# One workflow runs every gate so `aggregate` alone can be required:
+# a gate with a path filter reports nothing on a skipped commit. classify
+# skips code checks for docs-only changes and actionlint unless a workflow,
+# dependabot.yml or zizmor pin changed. A secret fits any file: scan always.
 
 on:
   pull_request:
