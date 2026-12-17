@@ -3,11 +3,8 @@
 [extend]
 useDefault = true
 
-# The two public OAuth client ids in usage_query_lib/query.py (Claude Code's and
-# kimi-cli's, both shipped in the vendors' CLIs). Matched by value, so moving
-# their lines changes nothing, and by rule and path, so the same value anywhere
-# else, or any other value in this file, is still reported. condition = "AND"
-# is required: the default "OR" would let the path alone exempt the whole file.
+# The public OAuth client ids of Claude Code and kimi-cli. condition = "AND" is
+# required: the default "OR" would let the path alone exempt the whole file.
 [[allowlists]]
 description = "public OAuth client ids in query.py"
 condition = "AND"
