@@ -1,9 +1,6 @@
 # Test-only toolchain, pinned so a tool release cannot turn CI red on an
-# unchanged commit. Deliberately NOT hash-pinned, like
-# requirements-pip-audit.txt: coverage is one package with no dependencies
-# of its own, so the exact pin already fixes what runs. tests.yml installs
-# it in its own pip command, apart from the hashed build manifest.
-# Dependabot's root pip entry watches this file.
+# unchanged commit. Not hash-pinned: coverage is one dependency-free package,
+# installed in a job that holds no write token; build and lint tools are hashed.
 #
 # The SUITE itself needs nothing: it is stdlib unittest driven by
 # run_tests.py, and the package is stdlib-only on purpose. `coverage` is
