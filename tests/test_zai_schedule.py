@@ -12,8 +12,7 @@ PROMO = "; all-day off-peak promotion until 2026-10-08 00:00 UTC+8"
 IST = {"ZAI_TZ": timezone(timedelta(hours=5, minutes=30))}
 IST_HOURS = ("Mon-Fri 14:00-18:00 UTC+5:30", "Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+5:30; all day Sat-Sun")
 
-# Patches, moment, state, (peak, off-peak) hours, next at and in, promo clause;
-# the campaign clause, pinned in the behaviour suite, is kept off every line.
+# Patches, moment, state, (peak, off-peak) hours, next at and in, promo clause; the campaign clause, pinned in the behaviour suite, is kept off every line.
 CASES = [
     ({}, "2026-01-05T05:00+00:00", "off-peak", HOURS, "2026-01-05T14:00:00+08:00", "1h00m", ""),
     ({}, "2026-01-05T06:00+00:00", "peak", HOURS, "2026-01-05T18:00:00+08:00", "4h00m", ""),
