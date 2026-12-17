@@ -42,7 +42,7 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
         sent["body"] = dict(urllib.parse.parse_qsl(req.data.decode("utf-8")))
         return _FakeResponse({"access_token": "access-token-new", "refresh_token": "refresh-token-new", "expires_in": 900, "token_type": "Bearer"})
 
-    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
+    with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
         assert mod._kimi_access_token() == "access-token-new"
 
     assert sent["url"] == mod.KIMI_OAUTH_TOKEN_URL
@@ -63,7 +63,7 @@ def test_valid_kimi_token_is_used_without_a_refresh(tmp):
     original = {"access_token": "access-token-live", "refresh_token": "refresh-token-unused", "expires_at": time.time() + 3600}
     _write_kimi_cred(cred, original)
     mod.KIMI_CRED = cred
-    with mock.patch("urllib.request.urlopen") as request:
+    with mock.patch(_util.URLOPEN) as request:
         assert mod._kimi_access_token() == "access-token-live"
     request.assert_not_called()
     with open(cred, encoding="utf-8") as f:
@@ -202,7 +202,7 @@ def test_codex_valid_token_is_used_without_a_refresh(tmp):
     original = _write_codex_auth(auth, 86400)
     mod.CODEX_AUTH = auth
     seen = {}
-    with mock.patch("urllib.request.urlopen") as opened, mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
+    with mock.patch(_util.URLOPEN) as opened, mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
         got = mod._codex_rate_limits()
     opened.assert_not_called()
     assert seen["url"] == "https://chatgpt.com/backend-api/wham/usage"
@@ -230,7 +230,7 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
         return _FakeResponse({"id_token": "id-token-new", "access_token": "access-token-new", "refresh_token": "refresh-token-new"})
 
     seen = {}
-    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
+    with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
         got = mod._codex_rate_limits()
 
     assert sent["url"] == mod.CODEX_OAUTH_TOKEN_URL
@@ -274,14 +274,14 @@ def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
                 raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, None)
         return _wham_payload()
 
-    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=flaky):
+    with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=flaky):
         got = mod._codex_rate_limits()
     assert len(calls) == 2 and calls[1] == "Bearer access-token-new" and got["rateLimits"]["limitId"] == "codex"
 
     # A second 401, after the refresh, is a real failure and is not retried.
     _write_codex_auth(auth, 86400)
     always_401 = mock.Mock(side_effect=urllib.error.HTTPError("u", 401, "Unauthorized", {}, None))
-    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", always_401):
+    with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", always_401):
         try:
             mod._codex_rate_limits()
         except RuntimeError as exc:
@@ -297,7 +297,7 @@ def test_codex_failed_refresh_reports_and_leaves_the_credential_alone(tmp):
     original = _write_codex_auth(auth, -60)
     mod.CODEX_AUTH = auth
     body = io.BytesIO(b'{"error": {"code": "refresh_token_expired"}}')
-    with mock.patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError(mod.CODEX_OAUTH_TOKEN_URL, 400, "Bad Request", {}, body)), mock.patch.object(mod, "_get_retry") as fetch:
+    with mock.patch(_util.URLOPEN, side_effect=urllib.error.HTTPError(mod.CODEX_OAUTH_TOKEN_URL, 400, "Bad Request", {}, body)), mock.patch.object(mod, "_get_retry") as fetch:
         try:
             mod._codex_rate_limits()
         except RuntimeError as exc:

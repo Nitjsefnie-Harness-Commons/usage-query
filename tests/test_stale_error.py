@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import time
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, nullcontext, redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -224,6 +224,22 @@ def test_non_finite_cached_windows_are_provider_errors(tmp):
         assert_error(rig)
 
     _each(tmp, check)
+
+
+def test_an_over_cap_body_falls_back_to_the_cache_as_a_malformed_one_does(tmp):
+    mod = _load()
+    real_get, cap, bodies = mod._get, mod.http_request.MAX_BODY, []
+    with mock.patch.dict(os.environ, {"HOME": tmp, "USERPROFILE": tmp}), ExitStack() as stack:
+        rig = _Rig(mod, tmp, "kimi", stack)
+        rig.fetch.side_effect = real_get
+        stack.enter_context(mock.patch(_util.URLOPEN, side_effect=lambda *_a, **_k: nullcontext(bodies[-1])))
+        rig.seed()
+        for raw, error in ((b"{", "JSONDecodeError: "), (b"{" + b" " * cap + b"}", "BodyTooLarge: ")):
+            bodies.append(io.BytesIO(raw))
+            rc, entry, errors, _ = rig.entry()
+            assert rc == 0 and errors == {} and entry["_stale_age"] == STALE_FOR, (rc, errors, entry)
+            assert entry["_stale_error"].startswith(error), entry
+        assert bodies[-1].tell() == cap + 1, bodies[-1].tell()
 
 
 def test_cached_windows_keep_their_own_pace_and_recovery(tmp):

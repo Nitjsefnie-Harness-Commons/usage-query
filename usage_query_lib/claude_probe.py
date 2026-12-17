@@ -3,6 +3,7 @@ import json
 import re
 import time
 import urllib.request
+from . import http_request
 
 MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 MODELS_URL = "https://api.anthropic.com/v1/models?limit=100"
@@ -15,7 +16,7 @@ def _open(url, token, agent, timeout, body=None):
         "Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20",
         "anthropic-version": "2023-06-01", "content-type": "application/json",
         "User-Agent": agent})
-    return urllib.request.urlopen(request, timeout=timeout)
+    return http_request.urlopen(request, timeout=timeout)
 
 
 def response_headers(token, model, agent, timeout):
@@ -61,7 +62,7 @@ def scoped(token, limits, agent, timeout):
     for name in filter(None, names):
         try:
             with _open(MODELS_URL, token, agent, timeout) as response:
-                listed = json.load(response).get("data") or []
+                listed = json.loads(http_request.read(response)).get("data") or []
             model = next(m["id"] for m in listed  # newest first
                          if name.lower() in str(m.get("display_name")).lower().split())
             headers = response_headers(token, model, agent, timeout)

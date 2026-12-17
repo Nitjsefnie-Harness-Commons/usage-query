@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Provider requests end by a total deadline and refuse a body over the byte cap."""
+import time
+import socket
+import threading
+import urllib.error
+from contextlib import contextmanager, nullcontext, suppress
+from pathlib import Path
+from unittest import mock
+import _util
+
+DEADLINE, PAUSE, BOUND = 0.3, 0.03, 2.0  # a trickle of 200 bytes takes 6 s; the deadline ends it by BOUND
+
+
+def _load():
+    return _util.load(_util.script("query.py"), "usage_query_http_request").http_request
+
+
+@contextmanager
+def _server(head, trickle=b""):
+    """A loopback server answering one request with `head` at once, then `trickle` a byte per PAUSE."""
+    listener, done = socket.create_server(("127.0.0.1", 0)), threading.Event()
+
+    def serve():
+        with suppress(OSError), listener.accept()[0] as conn:
+            request = b""
+            while b"\r\n\r\n" not in request:
+                request += conn.recv(4096) or b"\r\n\r\n"
+            conn.sendall(head)
+            for byte in trickle:
+                if done.wait(PAUSE):
+                    return
+                conn.sendall(bytes([byte]))
+    worker = threading.Thread(target=serve)
+    worker.start()
+    try:
+        yield f"http://127.0.0.1:{listener.getsockname()[1]}/"
+    finally:
+        done.set()
+        listener.close()
+        worker.join()
+
+
+def _head(status, length):
+    return f"HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n".encode()
+
+
+def test_a_body_reads_whole_up_to_the_cap_and_one_byte_over_is_refused_unread_past_it(tmp):
+    del tmp
+    http = _load()
+    assert Path(http.__file__).samefile(_util.script("http_request.py")), "not this checkout's http_request"
+    assert http.MAX_BODY == 1048576 and issubclass(http.BodyTooLarge, ValueError)
+    with _server(_head("200 OK", http.MAX_BODY) + b"a" * http.MAX_BODY) as url, http.urlopen(url, timeout=5) as response:
+        assert http.read(response) == b"a" * http.MAX_BODY
+    for status, extra in (("200 OK", 1), ("500 Internal Server Error", 100)):
+        with _server(_head(status, http.MAX_BODY + extra) + b"a" * (http.MAX_BODY + extra)) as url:
+            try:
+                response = inner = http.urlopen(url, timeout=5)
+            except urllib.error.HTTPError as error:
+                response, inner = error, error.fp
+            with response:
+                with suppress(http.BodyTooLarge):
+                    http.read(response)
+                    raise AssertionError(f"{status}: an over-cap body was read")
+                assert inner.length == extra - 1, (status, inner.length)
+
+
+def test_trickled_headers_a_trickled_body_and_a_stalled_lookup_fail_at_the_deadline(tmp):
+    del tmp
+    http = _load()
+    stalled = mock.patch.object(http.socket, "getaddrinfo", side_effect=lambda *_: time.sleep(BOUND + 1) or [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 9))])
+    headers, body = _server(b"", b"HTTP/1.1 200 OK\r\n" + b"X: y\r\n" * 33), _server(_head("200 OK", 200), b"a" * 200)
+    for server, patch in ((headers, suppress()), (body, suppress()), (nullcontext("http://127.0.0.1:9/"), stalled)):
+        with patch, server as url:
+            started = time.monotonic()
+            try:
+                with http.urlopen(url, timeout=DEADLINE) as response:
+                    http.read(response)
+            except (TimeoutError, urllib.error.URLError) as error:
+                assert isinstance(getattr(error, "reason", error), TimeoutError), repr(error)
+            else:
+                raise AssertionError(f"{url}: no timeout")
+            assert time.monotonic() - started < BOUND, time.monotonic() - started
+
+
+if __name__ == "__main__":
+    raise SystemExit(_util.runner(_util.collect(globals()), tmp_prefix="usagequeryhttprequest_"))

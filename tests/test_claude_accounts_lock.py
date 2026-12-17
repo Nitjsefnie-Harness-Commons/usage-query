@@ -61,7 +61,7 @@ def refreshing(tmp, name="alpha", change=None, allow_held=False):
                 change(accounts)
             return answer
 
-        with mock.patch("urllib.request.urlopen", side_effect=request):
+        with mock.patch(_util.URLOPEN, side_effect=request):
             yield mod, accounts, http
 
 
@@ -251,7 +251,7 @@ def test_swap_between_marker_and_credential_read_cannot_misidentify_pair(tmp):
             return http(req, timeout)
 
         errors = {}
-        with mock.patch("builtins.open", side_effect=opened), mock.patch("urllib.request.urlopen", side_effect=request):
+        with mock.patch("builtins.open", side_effect=opened), mock.patch(_util.URLOPEN, side_effect=request):
             assert switch_error(query, mod, accounts, "alpha", errors) == SWITCHED
         assert errors == {} and attempted
         assert json.loads((accounts / "alpha.json").read_text(encoding="utf-8"))["claudeAiOauth"]["refreshToken"] == "alpha-refresh-new"

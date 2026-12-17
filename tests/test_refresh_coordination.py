@@ -103,7 +103,7 @@ def test_kimi_contenders_spend_the_refresh_token_once(tmp):
     mod.KIMI_CRED = os.path.join(tmp, "kimi-code.json")
     _write_kimi_cred(mod.KIMI_CRED, {"access_token": "access-old", "refresh_token": "refresh-old", "expires_at": time.time() - 60})
     endpoint = SingleUseEndpoint("refresh-old", {"access_token": "access-new", "refresh_token": "refresh-new", "expires_in": 900}, form_token)
-    with mock.patch("urllib.request.urlopen", side_effect=endpoint), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
+    with mock.patch(_util.URLOPEN, side_effect=endpoint), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
         results, errors = contend(mod._kimi_access_token)
     assert errors == [], errors
     assert results == ["access-new", "access-new"], results
@@ -125,7 +125,7 @@ def test_codex_contenders_spend_the_refresh_token_once(tmp):
         used.append(headers["Authorization"])
         return _wham_payload()
 
-    with mock.patch("urllib.request.urlopen", side_effect=endpoint), mock.patch.object(mod, "_get_retry", side_effect=get), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
+    with mock.patch(_util.URLOPEN, side_effect=endpoint), mock.patch.object(mod, "_get_retry", side_effect=get), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
         results, errors = contend(mod._codex_rate_limits)
     assert errors == [], errors
     assert len(results) == 2
@@ -160,7 +160,7 @@ def test_claude_stash_contenders_spend_the_refresh_token_once(tmp):
             both_stale.wait(WAIT)
             return real_route(*args)
 
-        with mock.patch("urllib.request.urlopen", side_effect=endpoint), mock.patch.object(mod, "_claude_refresh_stash", side_effect=route), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
+        with mock.patch(_util.URLOPEN, side_effect=endpoint), mock.patch.object(mod, "_claude_refresh_stash", side_effect=route), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
             results, errors = contend(lambda: mod._claude_access_token(stash, {}))
         assert errors == [], errors
         assert results == ["beta-new", "beta-new"], results
@@ -195,7 +195,7 @@ def test_a_kimi_refresh_lock_keeps_its_mtime_fresh_across_the_request(tmp):
         assert aged_then_touched(lock), "held lock aged toward reclaim"
         return _FakeResponse({"access_token": "a2", "refresh_token": "r2", "expires_in": 900})
 
-    with mock.patch("urllib.request.urlopen", side_effect=slow_endpoint), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
+    with mock.patch(_util.URLOPEN, side_effect=slow_endpoint), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
         assert mod._kimi_access_token() == "a2"
     assert not os.path.exists(lock)
 
@@ -212,7 +212,7 @@ def test_a_claude_stash_refresh_lock_keeps_its_mtime_fresh_across_the_request(tm
             assert aged_then_touched(accounts / ".lock"), "held accounts lock aged toward reclaim"
             return endpoint(req)
 
-        with mock.patch("urllib.request.urlopen", side_effect=slow_endpoint):
+        with mock.patch(_util.URLOPEN, side_effect=slow_endpoint):
             assert mod._claude_access_token(str(accounts / "beta.json"), {}) == "beta-new"
         assert not (accounts / ".lock").exists()
 
@@ -231,7 +231,7 @@ def posting(http, check):
         if req.full_url == http.mod.CLAUDE_OAUTH_TOKEN_URL:
             check()
         return http(req, timeout)
-    return mock.patch("urllib.request.urlopen", side_effect=request)
+    return mock.patch(_util.URLOPEN, side_effect=request)
 
 
 def test_live_pair_refreshes_only_under_claude_codes_lock(tmp):
@@ -721,7 +721,7 @@ def test_a_swap_cannot_hand_a_live_refreshs_token_to_a_stash_refresh(tmp):
                 swapper["thread"], swapper["out"] = started(swap_then_refresh_stash)
 
         endpoint.check = on_post
-        with mock.patch("urllib.request.urlopen", side_effect=endpoint), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
+        with mock.patch(_util.URLOPEN, side_effect=endpoint), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
             live, live_out = started(lambda: mod._claude_access_token(mod.CLAUDE_CRED, {}))
             live.join(WAIT * 3)
             swapper["thread"].join(WAIT * 3)

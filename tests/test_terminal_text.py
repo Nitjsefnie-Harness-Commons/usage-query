@@ -38,7 +38,7 @@ def test_a_zai_error_message_reaches_stderr_escaped_and_json_raw(tmp):
     key.parent.mkdir(parents=True)
     key.write_text("k" * 49 + "\n", encoding="utf-8")
     error = "RuntimeError: z.ai quota API error: "
-    with _zai_sources(mod, files=(str(key),)), mock.patch("urllib.request.urlopen", side_effect=lambda *_a, **_k: Response({"code": 500, "msg": SEQUENCE})) as opened:
+    with _zai_sources(mod, files=(str(key),)), mock.patch(_util.URLOPEN, side_effect=lambda *_a, **_k: Response({"code": 500, "msg": SEQUENCE})) as opened:
         rc, out, err = _main(mod, "--zai")
         assert (rc, out, err) == (1, "", f"z.ai: ERROR — {error}{ESCAPED}\n"), (rc, out, err)
         rc, raw, err = _main(mod, "--zai", "--json")

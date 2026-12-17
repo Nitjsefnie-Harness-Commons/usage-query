@@ -1,0 +1,141 @@
+"""Provider HTTP requests bounded by a total deadline and a body byte cap."""
+import http.client
+import io
+import json
+import socket
+import threading
+import time
+import urllib.request
+
+MAX_BODY = 1048576
+_CHUNK = 65536
+
+
+class BodyTooLarge(ValueError):
+    """Refused like a malformed body."""
+
+
+def _remaining(deadline):
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("request deadline passed")
+    return left
+
+
+def _resolve(host, port, deadline):
+    """getaddrinfo takes no timeout, so a thread runs it."""
+    found = []
+
+    def lookup():
+        try:
+            found.append(socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM))
+        except OSError as exc:
+            found.append(exc)
+    worker = threading.Thread(target=lookup, daemon=True)
+    worker.start()
+    worker.join(_remaining(deadline))
+    if not found:
+        raise TimeoutError(f"name lookup of {host} passed the request deadline")
+    if isinstance(found[0], OSError):
+        raise found[0]
+    return found[0]
+
+
+class _Reader(io.RawIOBase):
+    def __init__(self, sock, deadline):
+        super().__init__()
+        self._sock, self._deadline = sock, deadline
+        self._raw = sock.makefile("rb", buffering=0)
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer, /):
+        self._sock.settimeout(_remaining(self._deadline))
+        return self._raw.readinto(buffer)
+
+    def close(self):
+        self._raw.close()
+        super().close()
+
+
+def _connection(base, deadline):
+    class Response(http.client.HTTPResponse):
+        def __init__(self, sock, *args, **kwargs):
+            super().__init__(sock, *args, **kwargs)
+            self.fp.close()  # the stock reader has no deadline
+            self.fp = io.BufferedReader(_Reader(sock, deadline))
+
+    class Connection(base):
+        response_class = Response
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._create_connection = self._connect  # http.client's private connect hook
+
+        def _connect(self, address, _timeout, source_address=None):
+            host, port = address
+            error = OSError(f"no address for {host}")
+            for family, kind, proto, _, target in _resolve(host, port, deadline):
+                sock = socket.socket(family, kind, proto)
+                try:
+                    sock.settimeout(_remaining(deadline))
+                    if source_address:
+                        sock.bind(source_address)
+                    sock.connect(target)
+                    sock.settimeout(_remaining(deadline))  # the TLS handshake's total
+                    return sock
+                except OSError as exc:
+                    sock.close()
+                    error = exc
+            raise error
+
+        def connect(self):
+            super().connect()
+            self.sock.settimeout(_remaining(deadline))
+
+        def send(self, data):
+            if self.sock is not None:
+                self.sock.settimeout(_remaining(deadline))
+            super().send(data)
+    return Connection
+
+
+class _Bounded(urllib.request.AbstractHTTPHandler):
+    def __init__(self, deadline):
+        super().__init__()
+        self.deadline = deadline
+
+    def do_open(self, http_class, req, **http_conn_args):
+        return super().do_open(_connection(http_class, self.deadline), req, **http_conn_args)
+
+
+class _HTTPHandler(_Bounded, urllib.request.HTTPHandler):
+    pass
+
+
+class _HTTPSHandler(_Bounded, urllib.request.HTTPSHandler):
+    pass
+
+
+def urlopen(request, timeout):
+    """urlopen whose whole request ends `timeout` s from now."""
+    deadline = time.monotonic() + timeout
+    # A redirect handler joins this list.
+    opener = urllib.request.build_opener(_HTTPHandler(deadline), _HTTPSHandler(deadline))
+    return opener.open(request, timeout=timeout)
+
+
+def read(response):
+    """The body, refused past MAX_BODY bytes."""
+    body = bytearray()
+    while chunk := response.read(min(_CHUNK, MAX_BODY + 1 - len(body))):
+        body += chunk
+        if len(body) > MAX_BODY:
+            raise BodyTooLarge(f"response body over {MAX_BODY} bytes")
+    return bytes(body)
+
+
+def load_json(request, timeout):
+    with urlopen(request, timeout=timeout) as response:
+        return json.loads(read(response).decode("utf-8", errors="replace"))
