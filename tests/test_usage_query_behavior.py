@@ -31,8 +31,7 @@ def _zai_sources(mod, env=None, files=(), cred=""):
         os.environ.pop(mod.ZAI_ENV_VAR, None)
         if env is not None:
             os.environ[mod.ZAI_ENV_VAR] = env
-        with mock.patch.object(mod, "ZAI_KEY_FILES", tuple(files)), \
-                mock.patch.object(mod, "ZAI_CRED", cred):
+        with mock.patch.object(mod, "ZAI_KEY_FILES", tuple(files)), mock.patch.object(mod, "ZAI_CRED", cred):
             yield
 
 
@@ -54,14 +53,11 @@ def _campaign_local(night):
     utc8 = timezone(timedelta(hours=8))
     start = datetime(night.year, night.month, night.day, 23, 0, tzinfo=utc8)
     end = start + timedelta(hours=10)
-    return (start.astimezone().strftime("%H:%M") + "-"
-            + end.astimezone().strftime("%H:%M"))
+    return (start.astimezone().strftime("%H:%M") + "-" + end.astimezone().strftime("%H:%M"))
 
 
 def _campaign_clause(night, state):
-    return ("GLM-5.3-Flash 2x quota nightly 23:00-09:00 UTC+8 "
-            f"({_campaign_local(night)} local) until 2026-10-08 09:00 UTC+8, "
-            + state)
+    return ("GLM-5.3-Flash 2x quota nightly 23:00-09:00 UTC+8 " f"({_campaign_local(night)} local) until 2026-10-08 09:00 UTC+8, " + state)
 
 
 def test_reset_rendering_handles_inactive_and_unknown_length_windows(tmp):
@@ -109,8 +105,7 @@ def _assert_provider_selection(mod, flag, selected):
 def test_provider_selection_flags_query_only_the_selected_account(tmp):
     del tmp
     mod = _load()
-    for flag, selected in (("--claude", "claude"), ("--kimi", "kimi"),
-                           ("--codex", "codex"), ("--zai", "zai")):
+    for flag, selected in (("--claude", "claude"), ("--kimi", "kimi"), ("--codex", "codex"), ("--zai", "zai")):
         _assert_provider_selection(mod, flag, selected)
 
 
@@ -149,9 +144,7 @@ def test_a_removed_provider_is_not_spoken_for_by_its_leftover_cache(tmp):
     mod, cache, absent = _load(), os.path.join(tmp, "cache.json"), os.path.join(tmp, "absent.json")
     for age in (1, 10 ** 5):
         Path(cache).write_text(json.dumps({"data": {"limits": []}, "fetched_at": time.time() - age}), encoding="utf-8")
-        for query, removed in ((mod.query_kimi, mock.patch.multiple(mod, KIMI_CACHE=cache, KIMI_CRED=absent)),
-                               (mod.query_codex, mock.patch.multiple(mod, CODEX_CACHE=cache, CODEX_AUTH=absent)),
-                               (mod.query_zai, _zai_sources(mod, cred=absent))):
+        for query, removed in ((mod.query_kimi, mock.patch.multiple(mod, KIMI_CACHE=cache, KIMI_CRED=absent)), (mod.query_codex, mock.patch.multiple(mod, CODEX_CACHE=cache, CODEX_AUTH=absent)), (mod.query_zai, _zai_sources(mod, cred=absent))):
             with removed, mock.patch.object(mod, "ZAI_CACHE", cache), mock.patch.object(mod, "_get", side_effect=AssertionError("fetched")):
                 try:
                     query()
@@ -182,11 +175,7 @@ def _zai_envelope():
     def ms(dt):
         return int(dt.timestamp() * 1000)
 
-    return {"code": 200, "msg": "Operation successful", "success": True, "data": {"level": "lite", "limits": [
-        {"type": "CREDIT_LIMIT", "unit": 3, "number": 5, "usage": 2000, "currentValue": 26, "remaining": 1973, "percentage": 1, "nextResetTime": ms(datetime(2026, 8, 28, 15, 0, tzinfo=timezone.utc))},
-        {"type": "CREDIT_LIMIT", "unit": 6, "number": 1, "usage": 10000, "currentValue": 52, "remaining": 9948, "percentage": 2, "nextResetTime": ms(datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc))},
-        {"type": "CREDIT_LIMIT", "unit": 4, "number": 30, "usage": 1000, "currentValue": 5, "remaining": 995, "percentage": 1, "nextResetTime": ms(datetime(2026, 8, 28, 18, 0, tzinfo=timezone.utc))},
-    ]}}
+    return {"code": 200, "msg": "Operation successful", "success": True, "data": {"level": "lite", "limits": [{"type": "CREDIT_LIMIT", "unit": 3, "number": 5, "usage": 2000, "currentValue": 26, "remaining": 1973, "percentage": 1, "nextResetTime": ms(datetime(2026, 8, 28, 15, 0, tzinfo=timezone.utc))}, {"type": "CREDIT_LIMIT", "unit": 6, "number": 1, "usage": 10000, "currentValue": 52, "remaining": 9948, "percentage": 2, "nextResetTime": ms(datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc))}, {"type": "CREDIT_LIMIT", "unit": 4, "number": 30, "usage": 1000, "currentValue": 5, "remaining": 995, "percentage": 1, "nextResetTime": ms(datetime(2026, 8, 28, 18, 0, tzinfo=timezone.utc))}]}}
 
 
 def test_zai_normalization_keys_windows_plan_and_scoped_extras(tmp):
@@ -207,8 +196,7 @@ def test_zai_normalization_keys_windows_plan_and_scoped_extras(tmp):
 def test_zai_peak_note_follows_the_published_window(tmp):
     del tmp
     mod = _load()
-    cases = [(datetime(2026, 1, 5, 7, 0, tzinfo=timezone.utc), "peak 1x"), (datetime(2026, 1, 5, 9, 59, tzinfo=timezone.utc), "peak 1x"), (datetime(2026, 1, 5, 10, 0, tzinfo=timezone.utc), "off-peak 0.5x"),
-             (datetime(2026, 1, 5, 5, 59, tzinfo=timezone.utc), "off-peak 0.5x"), (datetime(2026, 1, 10, 15, 0, tzinfo=timezone.utc), "off-peak 0.5x")]
+    cases = [(datetime(2026, 1, 5, 7, 0, tzinfo=timezone.utc), "peak 1x"), (datetime(2026, 1, 5, 9, 59, tzinfo=timezone.utc), "peak 1x"), (datetime(2026, 1, 5, 10, 0, tzinfo=timezone.utc), "off-peak 0.5x"), (datetime(2026, 1, 5, 5, 59, tzinfo=timezone.utc), "off-peak 0.5x"), (datetime(2026, 1, 10, 15, 0, tzinfo=timezone.utc), "off-peak 0.5x")]
     for moment, expected in cases:
         with _frozen_clock(mod, moment):
             assert mod._zai_peak_note() == expected, moment.isoformat()
@@ -217,16 +205,14 @@ def test_zai_peak_note_follows_the_published_window(tmp):
 def test_zai_human_and_json_output_include_billing_schedule(tmp):
     del tmp
     mod = _load()
-    billing = {"state": "off-peak", "multiplier": 0.5, "peak_hours": "Mon-Fri 14:00-18:00 UTC+8", "off_peak_hours": "Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun",
-               "next_transition": {"state": "peak", "at": "2026-01-12T14:00:00+08:00", "in": "1d15h"}}
+    billing = {"state": "off-peak", "multiplier": 0.5, "peak_hours": "Mon-Fri 14:00-18:00 UTC+8", "off_peak_hours": "Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun", "next_transition": {"state": "peak", "at": "2026-01-12T14:00:00+08:00", "in": "1d15h"}}
     result = {"five_hour": {"pct": 1.0, "pace_pct": 2.0, "recover_in": None, "resets_at": "reset", "resets_in": "1h", "peak_note": "off-peak 0.5x"}, "_billing": billing}
     with mock.patch.object(mod, "query_zai", return_value=result):
         output = io.StringIO()
         with redirect_stdout(output):
             rc = mod.main(["--zai"])
     assert rc == 0
-    line = next(line for line in output.getvalue().splitlines()
-                if line.startswith("z.ai billing:"))
+    line = next(line for line in output.getvalue().splitlines() if line.startswith("z.ai billing:"))
     assert "peak Mon-Fri 14:00-18:00 UTC+8" in line
     assert "off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8" in line
     assert "next peak starts 2026-01-12 14:00 UTC+8 (in 1d15h)" in line
@@ -243,9 +229,7 @@ def test_zai_query_reads_the_documented_key_file_and_caches(tmp):
     key_file, cache = os.path.join(tmp, "api-key"), os.path.join(tmp, "zai-cache.json")
     for key, fetched in (("k" * 49, True), ("k" * 49, False), ("j" * 49, True)):  # a changed key is another account
         Path(key_file).write_text(key + "\r\n", encoding="utf-8")
-        with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", cache), \
-                mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), \
-                mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()) as get:
+        with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", cache), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()) as get:
             out = mod.query_zai()
         assert (mod.ZAI_URL, mod._zai_headers(key)) in [c.args for c in get.call_args_list] if fetched else not get.called, key
         assert key not in Path(cache).read_text(encoding="utf-8"), "the cache stored the key"
@@ -284,8 +268,7 @@ def test_zai_key_resolution_follows_the_spawn_launchers(tmp):
     with _zai_sources(mod, files=files, cred=cred):
         assert mod._zai_cred() == "from-shipped-copy"
 
-    with _zai_sources(mod, files=(os.path.join(tmp, "absent"),),
-                      cred=os.path.join(tmp, "absent.json")):
+    with _zai_sources(mod, files=(os.path.join(tmp, "absent"),), cred=os.path.join(tmp, "absent.json")):
         try:
             mod._zai_cred()
         except mod.ProviderNotConfigured as exc:
@@ -324,8 +307,7 @@ def test_codex_banked_resets_are_displayed_under_the_table(tmp):
     z.ai's weekly resets use -- and the footer names where one is spent."""
     del tmp
     mod = _load()
-    codex = {"five_hour": {"pct": 10.0, "pace_pct": 50.0, "recover_in": None, "resets_at": "reset", "resets_in": "1h"}, "_reset_credits_available": 1,
-             "_reset_credits": [{"id": "cred_1", "title": "Full reset", "expires_at": "2026-10-05 06:19" + mod._TZ_NOTE, "expires_in": "29d16h"}]}
+    codex = {"five_hour": {"pct": 10.0, "pace_pct": 50.0, "recover_in": None, "resets_at": "reset", "resets_in": "1h"}, "_reset_credits_available": 1, "_reset_credits": [{"id": "cred_1", "title": "Full reset", "expires_at": "2026-10-05 06:19" + mod._TZ_NOTE, "expires_in": "29d16h"}]}
     absent = mod.ProviderNotConfigured("not configured on this machine")
     with mock.patch.object(mod, "query_claude", side_effect=absent), mock.patch.object(mod, "query_kimi", side_effect=absent), mock.patch.object(mod, "query_codex", return_value=codex), mock.patch.object(mod, "query_zai", side_effect=absent):
         out = io.StringIO()
@@ -333,11 +315,8 @@ def test_codex_banked_resets_are_displayed_under_the_table(tmp):
             rc = mod.main([])
     text = out.getvalue()
     assert rc == 0
-    first = next(line for line in text.splitlines()
-                 if line.startswith("Codex"))
-    assert first.endswith(
-        "1 banked reset available (earliest expires 2026-10-05 06:19, "
-        "in 29d16h)"), text
+    first = next(line for line in text.splitlines() if line.startswith("Codex"))
+    assert first.endswith("1 banked reset available (earliest expires 2026-10-05 06:19, in 29d16h)"), text
     # The old per-provider footer is gone; the spend hint is all that remains.
     assert "Codex banked resets:" not in text
     assert "account/rateLimitResetCredit/consume" in text
@@ -370,8 +349,7 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
         return mod._zai_billing_status(moment)["campaign"]
 
     # A window is active from 23:00 of its start date to 08:59:59 of the next.
-    assert campaign(datetime(2026, 9, 3, 15, 0, tzinfo=timezone.utc)) == {"name": "GLM-5.3-Flash nightly 2x quota", "model": "GLM-5.3-Flash", "active": True, "quota_multiplier": 2, "hours": "23:00-09:00 UTC+8", "hours_local": _campaign_local(date(2026, 9, 3)),
-                                                                           "starts_at": None, "starts_in": None, "ends_at": "2026-09-04T09:00:00+08:00", "ends_in": "10h00m", "offer_ends_at": "2026-10-08T09:00:00+08:00"}
+    assert campaign(datetime(2026, 9, 3, 15, 0, tzinfo=timezone.utc)) == {"name": "GLM-5.3-Flash nightly 2x quota", "model": "GLM-5.3-Flash", "active": True, "quota_multiplier": 2, "hours": "23:00-09:00 UTC+8", "hours_local": _campaign_local(date(2026, 9, 3)), "starts_at": None, "starts_in": None, "ends_at": "2026-09-04T09:00:00+08:00", "ends_in": "10h00m", "offer_ends_at": "2026-10-08T09:00:00+08:00"}
     active = mod._zai_billing_status(datetime(2026, 9, 3, 16, 59, 59, tzinfo=timezone.utc))["campaign"]
     assert active["active"] is True
     assert active["ends_at"] == "2026-09-04T09:00:00+08:00"
@@ -390,26 +368,20 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
         assert status["starts_at"] == starts, moment.isoformat()
         assert status["ends_at"] is None, moment.isoformat()
         assert status["ends_in"] is None, moment.isoformat()
-    assert campaign(datetime(2026, 9, 4, 1, 0, tzinfo=timezone.utc))[
-        "starts_in"] == "14h00m"
+    assert campaign(datetime(2026, 9, 4, 1, 0, tzinfo=timezone.utc))["starts_in"] == "14h00m"
 
     # Past the last window the campaign is simply over; before the first
     # window it has not begun. In both, nothing may surface in any note.
-    for moment in [datetime(2026, 10, 8, 1, 0, tzinfo=timezone.utc),
-                   datetime(2026, 9, 2, 15, 30, tzinfo=timezone.utc),
-                   datetime(2026, 9, 2, 10, 0, tzinfo=timezone.utc)]:
+    for moment in [datetime(2026, 10, 8, 1, 0, tzinfo=timezone.utc), datetime(2026, 9, 2, 15, 30, tzinfo=timezone.utc), datetime(2026, 9, 2, 10, 0, tzinfo=timezone.utc)]:
         quiet = campaign(moment)
         assert quiet["active"] is False, moment.isoformat()
-        assert quiet["starts_at"] is None and quiet["ends_at"] is None, \
-            moment.isoformat()
-        assert quiet["starts_in"] is None and quiet["ends_in"] is None, \
-            moment.isoformat()
+        assert quiet["starts_at"] is None and quiet["ends_at"] is None, moment.isoformat()
+        assert quiet["starts_in"] is None and quiet["ends_in"] is None, moment.isoformat()
         assert quiet["offer_ends_at"] == "2026-10-08T09:00:00+08:00"
 
     # Quota doubling is not a billing rate: the multiplier under an active
     # window stays whatever the peak/off-peak clock says.
-    night = mod._zai_billing_status(
-        datetime(2026, 9, 3, 16, 59, 59, tzinfo=timezone.utc))
+    night = mod._zai_billing_status(datetime(2026, 9, 3, 16, 59, 59, tzinfo=timezone.utc))
     assert night["campaign"]["active"] is True
     assert night["multiplier"] == 0.5
 
@@ -419,48 +391,33 @@ def test_zai_notes_append_the_campaign_only_inside_its_period(tmp):
     mod = _load()
     # Active window: the compact label and the full billing line both carry
     # the doubling, with the current window's end.
-    with _frozen_clock(mod, datetime(2026, 9, 3, 16, 30,
-                                     tzinfo=timezone.utc)):
+    with _frozen_clock(mod, datetime(2026, 9, 3, 16, 30, tzinfo=timezone.utc)):
         # The window label carries the short form; the full clause is
         # said once, on the billing line.
-        assert mod._zai_peak_note() == (
-            "off-peak 0.5x · GLM-5.3-Flash 2x active, ends in 8h30m")
+        assert mod._zai_peak_note() == ("off-peak 0.5x · GLM-5.3-Flash 2x active, ends in 8h30m")
         billing = mod._zai_billing_status()
         note = mod._zai_billing_note(billing)
-    assert note.endswith("; " + _campaign_clause(
-        date(2026, 9, 3), "active now, window ends in 8h30m") + ".")
+    assert note.endswith("; " + _campaign_clause(date(2026, 9, 3), "active now, window ends in 8h30m") + ".")
 
     # Inside the period, outside a window: when the next one starts.
     with _frozen_clock(mod, datetime(2026, 9, 4, 1, 0, tzinfo=timezone.utc)):
-        assert mod._zai_peak_note() == (
-            "off-peak 0.5x · GLM-5.3-Flash 2x starts in 14h00m")
-        assert mod._zai_billing_note(mod._zai_billing_status()).endswith(
-            _campaign_clause(date(2026, 9, 4), "next window in 14h00m") + ".")
+        assert mod._zai_peak_note() == ("off-peak 0.5x · GLM-5.3-Flash 2x starts in 14h00m")
+        assert mod._zai_billing_note(mod._zai_billing_status()).endswith(_campaign_clause(date(2026, 9, 4), "next window in 14h00m") + ".")
 
     # The last window's final minute still reads as live...
-    with _frozen_clock(mod, datetime(2026, 10, 8, 0, 59,
-                                     tzinfo=timezone.utc)):
-        assert mod._zai_peak_note() == (
-            "off-peak 0.5x · GLM-5.3-Flash 2x active, ends in 1m")
-        assert mod._zai_billing_note(mod._zai_billing_status()).endswith(
-            _campaign_clause(date(2026, 10, 7),
-                             "active now, window ends in 1m") + ".")
+    with _frozen_clock(mod, datetime(2026, 10, 8, 0, 59, tzinfo=timezone.utc)):
+        assert mod._zai_peak_note() == ("off-peak 0.5x · GLM-5.3-Flash 2x active, ends in 1m")
+        assert mod._zai_billing_note(mod._zai_billing_status()).endswith(_campaign_clause(date(2026, 10, 7), "active now, window ends in 1m") + ".")
     # ...and the instant it closes the offer is over: no clause at all.
     with _frozen_clock(mod, datetime(2026, 10, 8, 1, 0, tzinfo=timezone.utc)):
         assert mod._zai_peak_note() == "off-peak 0.5x"
-        assert "GLM-5.3-Flash" not in mod._zai_billing_note(
-            mod._zai_billing_status())
+        assert "GLM-5.3-Flash" not in mod._zai_billing_note(mod._zai_billing_status())
 
     # Outside the campaign period both notes are exactly what earlier
     # versions printed - byte-identical, promotion machinery invisible.
-    with _frozen_clock(mod, datetime(2026, 10, 12, 7, 0,
-                                     tzinfo=timezone.utc)):
+    with _frozen_clock(mod, datetime(2026, 10, 12, 7, 0, tzinfo=timezone.utc)):
         assert mod._zai_peak_note() == "peak 1x"
-        assert mod._zai_billing_note(mod._zai_billing_status()) == (
-            "z.ai billing: peak 1x now; peak Mon-Fri 14:00-18:00 UTC+8; "
-            "off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; "
-            "all day Sat-Sun; next off-peak starts 2026-10-12 18:00 UTC+8 "
-            "(in 3h00m).")
+        assert mod._zai_billing_note(mod._zai_billing_status()) == ("z.ai billing: peak 1x now; peak Mon-Fri 14:00-18:00 UTC+8; off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun; next off-peak starts 2026-10-12 18:00 UTC+8 (in 3h00m).")
     # The same holds before the campaign ever began.
     with _frozen_clock(mod, datetime(2026, 1, 5, 7, 0, tzinfo=timezone.utc)):
         assert mod._zai_peak_note() == "peak 1x"
@@ -477,25 +434,13 @@ def test_zai_billing_note_names_the_promotion_while_in_force(tmp):
     moment = datetime(2026, 9, 28, 7, 0, tzinfo=timezone.utc)
     status = mod._zai_billing_status(moment)
     assert status["promotion"] == {"name": "all-day off-peak promotion", "active": True, "ends_at": "2026-10-08T00:00:00+08:00"}
-    assert mod._zai_billing_note(status) == (
-        "z.ai billing: off-peak 0.5x now; "
-        "peak Mon-Fri 14:00-18:00 UTC+8; "
-        "off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; "
-        "all day Sat-Sun; "
-        "next peak starts 2026-10-08 14:00 UTC+8 (in 9d23h); "
-        "all-day off-peak promotion until 2026-10-08 00:00 UTC+8; "
-        + _campaign_clause(date(2026, 9, 28), "next window in 8h00m") + ".")
+    assert mod._zai_billing_note(status) == ("z.ai billing: off-peak 0.5x now; peak Mon-Fri 14:00-18:00 UTC+8; off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun; next peak starts 2026-10-08 14:00 UTC+8 (in 9d23h); all-day off-peak promotion until 2026-10-08 00:00 UTC+8; " + _campaign_clause(date(2026, 9, 28), "next window in 8h00m") + ".")
 
     # The promotion entry exists - inactive - outside the window too.
-    outside = mod._zai_billing_status(
-        datetime(2026, 10, 12, 7, 0, tzinfo=timezone.utc))
+    outside = mod._zai_billing_status(datetime(2026, 10, 12, 7, 0, tzinfo=timezone.utc))
     assert outside["promotion"] == {"name": "all-day off-peak promotion", "active": False, "ends_at": "2026-10-08T00:00:00+08:00"}
     with _frozen_clock(mod, datetime(2026, 10, 12, 7, 0, tzinfo=timezone.utc)):
-        assert mod._zai_billing_note(mod._zai_billing_status()) == (
-            "z.ai billing: peak 1x now; peak Mon-Fri 14:00-18:00 UTC+8; "
-            "off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; "
-            "all day Sat-Sun; next off-peak starts 2026-10-12 18:00 UTC+8 "
-            "(in 3h00m).")
+        assert mod._zai_billing_note(mod._zai_billing_status()) == ("z.ai billing: peak 1x now; peak Mon-Fri 14:00-18:00 UTC+8; off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun; next off-peak starts 2026-10-12 18:00 UTC+8 (in 3h00m).")
 
 
 def test_zai_billing_line_carries_the_campaign_next_window_form_in_full(tmp):
@@ -505,16 +450,9 @@ def test_zai_billing_line_carries_the_campaign_next_window_form_in_full(tmp):
     mod = _load()
     # 2026-09-04 09:00 UTC+8, a Friday: the window just ended, tonight's
     # starts at 23:00, and the promotion has not begun.
-    status = mod._zai_billing_status(
-        datetime(2026, 9, 4, 1, 0, tzinfo=timezone.utc))
+    status = mod._zai_billing_status(datetime(2026, 9, 4, 1, 0, tzinfo=timezone.utc))
     assert status["promotion"]["active"] is False
-    assert mod._zai_billing_note(status) == (
-        "z.ai billing: off-peak 0.5x now; "
-        "peak Mon-Fri 14:00-18:00 UTC+8; "
-        "off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; "
-        "all day Sat-Sun; "
-        "next peak starts 2026-09-04 14:00 UTC+8 (in 5h00m); "
-        + _campaign_clause(date(2026, 9, 4), "next window in 14h00m") + ".")
+    assert mod._zai_billing_note(status) == ("z.ai billing: off-peak 0.5x now; peak Mon-Fri 14:00-18:00 UTC+8; off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun; next peak starts 2026-09-04 14:00 UTC+8 (in 5h00m); " + _campaign_clause(date(2026, 9, 4), "next window in 14h00m") + ".")
 
 
 def test_zai_campaign_clause_names_the_window_in_machine_local_time(tmp):
@@ -528,15 +466,12 @@ def test_zai_campaign_clause_names_the_window_in_machine_local_time(tmp):
     try:
         with mock.patch.dict(os.environ, {"TZ": "Europe/Prague"}):
             time.tzset()
-            status = mod._zai_billing_status(
-                datetime(2026, 9, 29, 7, 0, tzinfo=timezone.utc))
+            status = mod._zai_billing_status(datetime(2026, 9, 29, 7, 0, tzinfo=timezone.utc))
             clause = mod._zai_campaign_clause(status["campaign"])
     finally:
         time.tzset()
     assert status["campaign"]["hours_local"] == "17:00-03:00"
-    assert clause == (
-        "GLM-5.3-Flash 2x quota nightly 23:00-09:00 UTC+8 (17:00-03:00 local)"
-        " until 2026-10-08 09:00 UTC+8, next window in 8h00m")
+    assert clause == ("GLM-5.3-Flash 2x quota nightly 23:00-09:00 UTC+8 (17:00-03:00 local) until 2026-10-08 09:00 UTC+8, next window in 8h00m")
 
 
 def test_zai_query_labels_windows_with_the_campaign_clause(tmp):
@@ -549,8 +484,7 @@ def test_zai_query_labels_windows_with_the_campaign_clause(tmp):
     Path(key_file).write_text("k" * 49 + "\n", encoding="utf-8")
     label = "off-peak 0.5x · GLM-5.3-Flash 2x active, ends in 8h30m"
     frozen = datetime(2026, 9, 3, 16, 30, tzinfo=timezone.utc)  # 00:30+8
-    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), \
-            mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), _frozen_clock(mod, frozen):
+    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), _frozen_clock(mod, frozen):
         windows = mod.query_zai()
         human = io.StringIO()
         with redirect_stdout(human):
@@ -567,8 +501,7 @@ def test_zai_query_labels_windows_with_the_campaign_clause(tmp):
 
     # Outside both promotions the same path prints the bare state.
     bare = datetime(2026, 10, 12, 7, 0, tzinfo=timezone.utc)
-    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache2.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets2.json")), \
-            mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), _frozen_clock(mod, bare):
+    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache2.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets2.json")), mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), _frozen_clock(mod, bare):
         windows = mod.query_zai()
     assert windows["five_hour"]["peak_note"] == "peak 1x"
 
@@ -618,8 +551,7 @@ def test_zai_query_reads_the_clock_once_for_billing_and_label(tmp):
         seen["note"] = now
         return "peak 1x"
 
-    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), \
-            mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), mock.patch.object(mod, "_zai_billing_status", billing), mock.patch.object(mod, "_zai_peak_note", note):
+    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), mock.patch.object(mod, "_zai_billing_status", billing), mock.patch.object(mod, "_zai_peak_note", note):
         mod.query_zai()
     assert seen["billing"] is not None and seen["billing"] == seen["note"]
 

@@ -45,8 +45,7 @@ def refreshing(tmp, name="alpha", change=None, allow_held=False):
     """Every refresh holds the accounts lock across its token POST; the usage
     GET never does."""
     old_token = "live-token" if name == "alpha" else "beta-token"
-    with setup(tmp, {"new-access": 25, "beta-token": 40}, {
-            old_token + "-refresh": {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}}) as (mod, accounts, http):
+    with setup(tmp, {"new-access": 25, "beta-token": 40}, {old_token + "-refresh": {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}}) as (mod, accounts, http):
         install(accounts, beta_stale=name == "beta")
         if name == "alpha":
             credentials(Path(mod.CLAUDE_CRED), old_token, stale=True)
@@ -224,8 +223,7 @@ def test_live_marker_or_stash_lost_during_refresh_still_updates_live_file(tmp):
 
 
 def test_swap_between_marker_and_credential_read_cannot_misidentify_pair(tmp):
-    with setup(tmp, {"alpha-new": 20, "beta-new": 50}, {"live-token-refresh": {"access_token": "alpha-new", "refresh_token": "alpha-refresh-new"},
-                                                        "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new"}}) as (mod, accounts, http):
+    with setup(tmp, {"alpha-new": 20, "beta-new": 50}, {"live-token-refresh": {"access_token": "alpha-new", "refresh_token": "alpha-refresh-new"}, "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new"}}) as (mod, accounts, http):
         install(accounts, beta_stale=True)
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
         beta = (accounts / "beta.json").read_bytes()
@@ -273,8 +271,7 @@ def held_by_process(lock):
         "finally:\n"
         "    os.remove(path)\n"
     )
-    with subprocess.Popen([sys.executable, "-c", source, str(lock)],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
+    with subprocess.Popen([sys.executable, "-c", source, str(lock)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
         try:
             assert child.stdout.readline().strip() == "locked"
             yield child
