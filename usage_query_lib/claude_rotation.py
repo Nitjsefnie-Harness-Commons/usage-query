@@ -11,12 +11,12 @@ def _ident(record_path):
     return os.path.basename(record_path)[len(_PREFIX):-len(_SUFFIX)]
 
 
-def temp_for(record_path, destination):
-    return os.path.join(os.path.dirname(destination), f"{_PREFIX}{_ident(record_path)}.tmp")
+def temp_for(record_path):
+    return os.path.join(os.path.dirname(record_path), f"{_PREFIX}{_ident(record_path)}.tmp")
 
 
 def discard(record_path):
-    for path in (record_path, temp_for(record_path, record_path)):
+    for path in (record_path, temp_for(record_path)):
         with suppress(OSError):
             os.remove(path)
 
@@ -90,7 +90,7 @@ def adopt(directories, replaces, holders, only_file=None):
                 if usable and found is None and pending["replaces"] == replaces and only_file in (None, pending.get("file")):
                     found = path, entry
                     with suppress(OSError):
-                        os.remove(temp_for(path, path))
+                        os.remove(temp_for(path))
                     continue
                 if usable and (holders is None or pending["replaces"] in holders):
                     continue

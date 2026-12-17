@@ -139,9 +139,11 @@ As soon as the token endpoint answers with a rotated pair, before any lock wait
 or write, the pair is recorded beside the file it is for, in
 `.credentials.<id>.rotation` (mode `0600`), with that file's path and the
 fingerprint of the refresh token it replaces; the write's temp file is
-`.credentials.<id>.tmp`. When a newer live pair sends the rotated pair to the
-account's stash instead, it is first recorded again beside the stash, against
-the refresh token the stash holds, and the first record is removed. The record is removed once the pair is
+`.credentials.<id>.tmp`, always beside its record. When a newer live pair sends
+the rotated pair to the account's stash instead, it is first recorded again
+beside the stash, against the refresh token the stash holds, and the first
+record is removed; if that second record cannot be written, the first one and
+its temp file stay beside the live file. The record is removed once the pair is
 written or `write_skipped_newer` is logged, and kept when the write fails. The
 next refresh of any file, under the same locks and before any token request,
 looks beside the live file and in `accounts/` and adopts a record whose
@@ -149,11 +151,11 @@ fingerprint matches that file's stored refresh token (one recorded against a
 stash that held no refresh token is adopted only by that stash), so a swap in
 between moves the pair with its account: it records the pair beside that file,
 writes it the same way, then uses its access token while fresh and otherwise
-sends its refresh token. A record whose fingerprint neither the live file nor any stash
-still holds, or that cannot be parsed, is removed with its temp file. A run
-killed or failing after the grant, waiting for the storage write lock or
+sends its refresh token. A record whose fingerprint neither the live file nor
+any stash still holds, or that cannot be parsed, is removed with its temp file.
+A run killed or failing after the grant, waiting for the storage write lock or
 between writing a temp file and replacing a credential file, so loses no
-rotated pair.
+rotated pair whose records could be written.
 Every Claude refresh attempt is logged in `accounts/accounts.log` when the
 accounts directory exists, in the switcher's format: UTC time, pid,
 `op=refresh`, the account, `rt=` the first 10 hex digits of the SHA-256 of the

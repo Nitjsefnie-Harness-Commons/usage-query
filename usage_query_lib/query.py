@@ -632,7 +632,7 @@ def _write_live_claude_cred(full, sent, pending):
 
 
 def _replace_claude_cred(full, cred_path, pending):
-    tmp = claude_rotation.temp_for(pending, cred_path)
+    tmp = claude_rotation.temp_for(pending)
     try:
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
             json.dump(full, f)
