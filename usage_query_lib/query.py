@@ -145,7 +145,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta, timezone
-from . import cache_store, claude_probe, claude_state, http_request, locks, terminal_text, zai_schedule
+from . import cache_store, claude_probe, claude_rotation, claude_state, http_request, locks, terminal_text, zai_schedule
 
 __version__ = "1.11.0"
 
@@ -608,7 +608,7 @@ def _report_unsaved(errors, provider, path):
         errors[provider] = f"{path} changed during the refresh, so the rotated pair was not saved"
 
 
-def _write_live_claude_cred(full, sent):
+def _write_live_claude_cred(full, sent, pending):
     """Write a rotated pair into the live file the way Claude Code 2.1.316
     saves one: under its storage write lock, re-reading the file and replacing
     only `claudeAiOauth`, and only while that entry exists and its stored
@@ -619,7 +619,7 @@ def _write_live_claude_cred(full, sent):
         current = _reread_unless_replaced(CLAUDE_CRED, sent, "claudeAiOauth", "refreshToken")
         if current is None:
             return False
-        _replace_claude_cred({**current, "claudeAiOauth": full["claudeAiOauth"]}, CLAUDE_CRED)
+        _replace_claude_cred({**current, "claudeAiOauth": full["claudeAiOauth"]}, CLAUDE_CRED, pending)
         return True
 
     try:
@@ -631,11 +631,10 @@ def _write_live_claude_cred(full, sent):
         return write(), late
 
 
-def _replace_claude_cred(full, cred_path):
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cred_path),
-                               prefix=".credentials.", suffix=".tmp")
+def _replace_claude_cred(full, cred_path, pending):
+    tmp = claude_rotation.temp_for(pending, cred_path)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
             json.dump(full, f)
         with suppress(OSError):
             os.chmod(tmp, 0o600)
@@ -648,8 +647,7 @@ def _replace_claude_cred(full, cred_path):
 
 def _persist_claude_cred(full, resp, cred_path, account_name, sent, errors):
     """Save every rotation; with an accounts directory the caller holds its
-    lock. `sent` is the refresh token the rotation consumed. A live write that
-    finds a newer pair stored saves ours to the account's stash instead."""
+    lock. `sent` is the refresh token the rotation consumed."""
     oa = full["claudeAiOauth"]
     if resp.get("access_token"):
         oa["accessToken"] = resp["access_token"]
@@ -664,28 +662,38 @@ def _persist_claude_cred(full, resp, cred_path, account_name, sent, errors):
         unidentified_live = live is None and os.path.abspath(cred_path) == os.path.abspath(CLAUDE_CRED)
         destination = (CLAUDE_CRED if account_name is None or account_name == live or unidentified_live
                        else os.path.join(directory, account_name + ".json"))
+    pending = claude_rotation.record(destination, _token_fingerprint(sent), oa)
+    return _save_claude_cred(full, destination, account_name, sent, errors, pending, "ok")
+
+
+def _save_claude_cred(full, destination, account_name, sent, errors, pending, outcome):
+    """Write the pair recorded at `pending` and drop the record; a live write
+    finding a newer pair stored saves ours to the stash."""
+    directory = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts")
+    oa = full["claudeAiOauth"]
     rotated = _token_fingerprint(oa["refreshToken"])
     try:
         if not _claude_is_live(destination):
-            _replace_claude_cred(full, destination)
+            _replace_claude_cred(full, destination, pending)
         else:
-            written, late = _write_live_claude_cred(full, sent)
+            written, late = _write_live_claude_cred(full, sent, pending)
             if late is not None and errors is not None:
                 errors[f"claude:{account_name}" if account_name else "claude_accounts"] = (
                     f"{late}; the rotated pair was written without it")
             if not written:
                 stash = os.path.join(directory, f"{account_name}.json") if account_name else None
                 if not (stash and os.path.isfile(stash)):
+                    claude_rotation.discard(pending)
                     _claude_log_refresh(account_name, sent, destination,
                                         f"write_skipped_newer rt_new={rotated}")
                     return oa["accessToken"]
                 destination = stash
-                _replace_claude_cred(full, destination)
+                _replace_claude_cred(full, destination, pending)
     except Exception:
-        # The server rotated the pair but it never reached disk: it is lost.
         _claude_log_refresh(account_name, sent, destination, f"write_failed rt_new={rotated}")
         raise
-    _claude_log_refresh(account_name, sent, destination, f"ok rt_new={rotated}")
+    claude_rotation.discard(pending)
+    _claude_log_refresh(account_name, sent, destination, f"{outcome} rt_new={rotated}")
     return oa["accessToken"]
 
 
@@ -729,11 +737,11 @@ def _claude_refresh_live(cred_path, errors):
         if not os.path.isdir(directory):
             full, account_name, source = _claude_credential_snapshot(cred_path)
             return (_claude_fresh_access(full)
-                    or _claude_refresh_grant(full, cred_path, account_name, source, errors))
+                    or _claude_adopt_or_grant(full, cred_path, account_name, source, errors))
         with _claude_accounts_lock(directory), locks.heartbeat(os.path.join(directory, ".lock")):
             full, account_name, source = _claude_snapshot_locked(directory, cred_path)
             return (_claude_fresh_access(full)
-                    or _claude_refresh_grant(full, cred_path, account_name, source, errors))
+                    or _claude_adopt_or_grant(full, cred_path, account_name, source, errors))
 
 
 def _claude_refresh_stash(cred_path, errors):
@@ -748,7 +756,16 @@ def _claude_refresh_stash(cred_path, errors):
             return access
         if _claude_is_live(source):
             return None
-        return _claude_refresh_grant(full, cred_path, account_name, source, errors)
+        return _claude_adopt_or_grant(full, cred_path, account_name, source, errors)
+
+
+def _claude_adopt_or_grant(full, cred_path, account_name, source, errors):
+    stored = (full.get("claudeAiOauth") or {}).get("refreshToken")
+    found = claude_rotation.adopt(source, _token_fingerprint(stored))
+    if found:
+        full = {**full, "claudeAiOauth": found[1]}
+        _save_claude_cred(full, source, account_name, stored, errors, found[0], "adopted")
+    return _claude_fresh_access(full) or _claude_refresh_grant(full, cred_path, account_name, source, errors)
 
 
 def _token_fingerprint(token):
@@ -775,8 +792,8 @@ def _claude_log_refresh(account_name, sent, destination, outcome):
 
 def _claude_refresh_grant(full, cred_path, account_name, source, errors):
     """POST the stored refresh token and persist the rotated pair. Every
-    attempt is logged; one that fails without an HTTP status may still have
-    reached the server and spent the token, so it is logged as unknown."""
+    attempt is logged before and after; one that fails without an HTTP status
+    may still have reached the server and spent the token: unknown."""
     refresh = (full.get("claudeAiOauth") or {}).get("refreshToken")
     if not refresh:
         raise RuntimeError("Claude access token expired and no refreshToken present")
@@ -790,6 +807,7 @@ def _claude_refresh_grant(full, cred_path, account_name, source, errors):
         headers={"Content-Type": "application/json",
                  "Accept": "application/json",
                  "User-Agent": CLAUDE_UA})
+    _claude_log_refresh(account_name, refresh, source, "sent")
     try:
         resp = http_request.load_json(req, TIMEOUT)
     except urllib.error.HTTPError as e:

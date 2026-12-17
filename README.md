@@ -131,15 +131,32 @@ serves the last cached reading, labelled stale. A storage-write-lock timeout
 comes after the grant, so the rotated pair is still written, without that lock
 but with the same checks, and an account error is recorded.
 An unidentified live account's refreshed pair goes to `.credentials.json`.
-Every Claude refresh attempt appends one line to `accounts/accounts.log` when
-the accounts directory exists, in the switcher's format: UTC time, pid,
+As soon as the token endpoint answers with a rotated pair, before any lock wait
+or write, the pair is recorded beside the file it is for, in
+`.credentials.<id>.rotation` (mode `0600`), with that file's path and the
+fingerprint of the refresh token it replaces; the write's temp file is
+`.credentials.<id>.tmp`. The record is removed once the pair is written or
+`write_skipped_newer` is logged, and kept when the write fails. The next refresh
+of that file, under the same locks and before any token request, adopts a
+record whose fingerprint matches the stored refresh token: it writes the pair
+the same way, then uses its access token while fresh and otherwise sends its
+refresh token. A record for that file whose fingerprint does not match is
+removed with its temp file. A run killed after the grant, waiting for the
+storage write lock or between writing the temp file and replacing the
+credential file, so loses no rotated pair.
+Every Claude refresh attempt is logged in `accounts/accounts.log` when the
+accounts directory exists, in the switcher's format: UTC time, pid,
 `op=refresh`, the account, `rt=` the first 10 hex digits of the SHA-256 of the
-refresh token sent, `file=` the destination, and `outcome=` `ok rt_new=<that
-fingerprint of the rotated token>`, `write_failed rt_new=<fp>` when the rotated
-pair could not be written (it is lost), `write_skipped_newer rt_new=<fp>` when a
-newer stored pair and no stash left it unsaved, `http <status>`, or `unknown` when the
-request failed without an HTTP status and may have reached the server. No token
-is logged.
+refresh token sent, `file=`, and `outcome=`. An attempt writes two lines:
+`sent`, with the file read, just before the token request, then its outcome,
+with the file written: `ok rt_new=<that fingerprint of the rotated token>`,
+`write_failed rt_new=<fp>` when the rotated pair could not be written (its
+record keeps it for the next refresh), `write_skipped_newer rt_new=<fp>` when a
+newer stored pair and no stash left it unsaved, `http <status>`, or `unknown`
+when the request failed without an HTTP status and may have reached the server.
+A run that dies before the outcome leaves only its `sent` line. Adopting a
+record writes one line, `adopted rt_new=<fp>`, whose `rt=` is the stored refresh
+token it replaced. No token is logged.
 Without an accounts directory, live credential refresh keeps its existing
 behavior.
 

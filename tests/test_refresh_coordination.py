@@ -430,10 +430,10 @@ def test_every_claude_refresh_attempt_is_logged_by_fingerprint(tmp):
             except Exception:  # noqa: BLE001  the failing cases raise; the log is the subject
                 assert not outcome.startswith("ok"), case
             got = log_lines(accounts, "live-token", "beta-token", "new-refresh", "new-access")
-            assert got == [(name, fp(sent), os.path.normpath(path), outcome)], (case, got)
+            assert got == [(name, fp(sent), os.path.normpath(path), "sent"), (name, fp(sent), os.path.normpath(path), outcome)], (case, got)
 
 
-def test_a_failed_write_logs_the_lost_rotation_not_ok(tmp):
+def test_a_failed_write_logs_write_failed_not_ok(tmp):
     for name in ("alpha", "beta"):
         home = os.path.join(tmp, name)
         os.makedirs(home)
@@ -456,7 +456,8 @@ def test_a_failed_write_logs_the_lost_rotation_not_ok(tmp):
                 else:
                     raise AssertionError("a failed write reported success")
             got = log_lines(accounts, "live-token", "beta-token", "new-refresh", "new-access")
-            assert got == [(name, fp(sent), os.path.normpath(path), "write_failed rt_new=" + fp("new-refresh"))], (name, got)
+            assert got == [(name, fp(sent), os.path.normpath(path), "sent"), (name, fp(sent), os.path.normpath(path), "write_failed rt_new=" + fp("new-refresh"))], (name, got)
+            assert mod._claude_access_token(path, {}) == "new-access" and [line[3] for line in log_lines(accounts)][2:] == ["adopted rt_new=" + fp("new-refresh")], (name, log_lines(accounts))
 
 
 def test_no_accounts_directory_means_no_refresh_log(tmp):
@@ -513,7 +514,7 @@ def test_live_write_saves_to_the_stash_when_a_newer_pair_is_stored(tmp):
         assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "other-login-refresh"
         stash = json.loads((accounts / "alpha.json").read_text(encoding="utf-8"))["claudeAiOauth"]
         assert stash["refreshToken"] == "new-refresh", stash
-        assert log_lines(accounts) == [("alpha", fp("live-token-refresh"), os.path.normpath(accounts / "alpha.json"), "ok rt_new=" + fp("new-refresh"))]
+        assert log_lines(accounts) == [("alpha", fp("live-token-refresh"), os.path.normpath(mod.CLAUDE_CRED), "sent"), ("alpha", fp("live-token-refresh"), os.path.normpath(accounts / "alpha.json"), "ok rt_new=" + fp("new-refresh"))]
 
 
 def test_live_write_is_skipped_and_logged_when_no_stash_knows_the_account(tmp):
@@ -528,8 +529,8 @@ def test_live_write_is_skipped_and_logged_when_no_stash_knows_the_account(tmp):
         with posting(http, other_login):
             assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
         assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "other-login-refresh"
-        assert not (accounts / "alpha.json").exists()
-        assert log_lines(accounts) == [("?", fp("live-token-refresh"), os.path.normpath(mod.CLAUDE_CRED), "write_skipped_newer rt_new=" + fp("new-refresh"))]
+        assert not (accounts / "alpha.json").exists() and not list(Path(mod.CLAUDE_CRED).parent.glob(".credentials.*.*")), "the skipped pair's record was kept"
+        assert log_lines(accounts) == [("?", fp("live-token-refresh"), os.path.normpath(mod.CLAUDE_CRED), "sent"), ("?", fp("live-token-refresh"), os.path.normpath(mod.CLAUDE_CRED), "write_skipped_newer rt_new=" + fp("new-refresh"))]
 
 
 def test_live_write_proceeds_when_the_stored_refresh_token_is_empty(tmp):
@@ -587,7 +588,7 @@ def test_a_logout_during_the_post_is_not_undone(tmp):
                 else:
                     want = ("?", os.path.normpath(mod.CLAUDE_CRED), "write_skipped_newer rt_new=" + fp("new-refresh"))
                 got = [(a, d, o) for a, _, d, o in log_lines(accounts)]
-                assert got == [want], (how, stash, got)
+                assert got == [(want[0], os.path.normpath(mod.CLAUDE_CRED), "sent"), want], (how, stash, got)
 
 
 def test_the_unlocked_fallback_refuses_what_the_locked_write_refuses(tmp):
@@ -651,7 +652,7 @@ def test_a_response_read_timeout_stays_an_account_error(tmp):
             assert "read operation" in str(exc), exc
         else:
             raise AssertionError(f"a spent-token timeout was served from the cache: {got}")
-        assert [line[3] for line in log_lines(accounts)] == ["unknown"]
+        assert [line[3] for line in log_lines(accounts)] == ["sent", "unknown"]
 
 
 def test_live_write_waits_for_claude_codes_storage_lock_and_rereads(tmp):
