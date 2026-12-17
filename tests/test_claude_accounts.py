@@ -211,8 +211,7 @@ def test_inactive_scoped_rows_follow_account_windows_in_text(tmp):
         lines = text.splitlines()
         scoped = [line for line in lines if "7d:Model " in line]
         assert [line.split()[:3] for line in scoped] == [["7d:Model", "One", "23%"], ["7d:Model", "Two", "31%"], ["7d:Model", "Two", "73%"], ["7d:Model", "One", "39%"]], "inactive scoped text rows were dropped or reordered"
-        assert lines[5].startswith("Claude beta")
-        assert lines[6].split()[0] == "7d"
+        assert [line.split()[:3] for line in lines[1:3] + lines[5:7]] == [["Claude", "5h", "10%"], ["7d", "11%", "—"], ["Claude", "beta", "5h"], ["7d", "41%", "—"]] and "Claude alpha" not in text, lines
         assert lines[7:9] == scoped[2:]
         assert scoped[0].index("7d:Model One") == scoped[3].index("7d:Model One")
         assert scoped[1].index("7d:Model Two") == scoped[2].index("7d:Model Two")
@@ -256,15 +255,16 @@ def test_refresh_failure_omits_only_failed_account(tmp):
         assert http.calls == [("usage", "Bearer live-token"), ("refresh", "beta-token-refresh"), ("usage", "Bearer gamma-token")]
 
 
-def test_unreadable_stash_is_named_and_other_accounts_report(tmp):
+def test_unreadable_stash_is_named_in_json_and_text_and_other_accounts_report(tmp):
     with setup(tmp, {"live-token": 10, "gamma-token": 60}) as (mod, accounts, _):
         install(accounts)
         (accounts / "beta.json").write_text("broken json", encoding="utf-8")
         credentials(accounts / "gamma.json", "gamma-token")
         rc, _, _, got = run_json(mod)
-        assert rc == 1
-        assert set(got["claude_accounts"]) == {"alpha", "gamma"}
-        assert set(got["errors"]) == {"claude:beta"}
+        assert rc == 1 and set(got["claude_accounts"]) == {"alpha", "gamma"} and set(got["errors"]) == {"claude:beta"}, got
+        for flags, shown in (((), "Claude beta: ERROR"), (("--quiet",), "")):
+            rc, text, err = run(mod, *flags)
+            assert rc == 1 and "Claude" in text and shown in err and (err == "") is bool(flags), (flags, err)
 
 
 def test_failed_stash_write_preserves_original(tmp):
@@ -342,19 +342,6 @@ def test_stale_live_token_still_refreshes_live_credentials(tmp):
         assert http.calls == [("refresh", "live-token-refresh"), ("usage", "Bearer live-new"), ("usage", "Bearer beta-token")]
 
 
-def test_text_rows_follow_live_without_relabelling_it(tmp):
-    with setup(tmp, {"live-token": 10, "beta-token": 40}) as (mod, accounts, _):
-        install(accounts)
-        rc, text, err = run(mod)
-        assert rc == 0 and err == "", (rc, text, err)
-        lines = text.splitlines()
-        assert lines[1].split()[:2] == ["Claude", "5h"]
-        assert lines[2].split()[0] == "7d"
-        assert lines[3].split()[:3] == ["Claude", "beta", "5h"]
-        assert lines[4].split()[0] == "7d"
-        assert "Claude alpha" not in text
-
-
 def test_live_failure_still_reports_inactive_account(tmp):
     with setup(tmp, {"beta-token": 40}) as (mod, accounts, _):
         install(accounts)
@@ -363,17 +350,6 @@ def test_live_failure_still_reports_inactive_account(tmp):
         assert rc == 1 and got["usage"] == {}
         assert set(got["claude_accounts"]) == {"beta"}
         assert set(got["errors"]) == {"claude"}
-
-
-def test_account_errors_are_named_in_text_and_quiet_suppresses_them(tmp):
-    with setup(tmp) as (mod, accounts, _):
-        install(accounts)
-        (accounts / "beta.json").write_text("broken json", encoding="utf-8")
-        rc, text, err = run(mod)
-        assert rc == 1 and "Claude" in text
-        assert "Claude beta: ERROR" in err
-        rc, text, err = run(mod, "--quiet")
-        assert rc == 1 and "Claude" in text and err == ""
 
 
 def test_other_provider_selection_does_not_read_stashes(tmp):
@@ -386,21 +362,19 @@ def test_other_provider_selection_does_not_read_stashes(tmp):
         assert got["usage"] == {"kimi": {}} and http.calls == []
 
 
-def test_live_entry_preserves_scoped_limits_and_omits_cache_metadata(tmp):
+def test_every_entry_keeps_scoped_limits_and_cache_notes_and_an_inactive_row_shows_them(tmp):
     with setup(tmp, {"beta-token": 40}) as (mod, accounts, http):
         install(accounts)
         window = {"pct": 10.0, "resets_at": "reset", "resets_in": "1h", "pace_pct": 20.0, "recover_in": None}
         live = mod._ClaudeReading(["alpha", None], {"five_hour": window, "weekly": window, "_scoped": [{"label": "7d:scoped", **window}], "_stale_age": 60})
-        original_query = mod.query_claude
-
-        def query(*args, **kwargs):
-            return original_query(*args, **kwargs) if args else live
-
-        with mock.patch.object(mod, "query_claude", side_effect=query):
+        notes = {"_stale_age": 600, "_stale_error": "HTTPError: HTTP Error 429: Too Many Requests"}
+        with mock.patch.object(mod, "query_claude", side_effect=lambda *args, **_: {"weekly": window, **notes, "_fetched_at": 1} if args else live):
             rc, _, _, got = run_json(mod)
+            text = run(mod)[1]
         assert rc == 0 and got["usage"]["claude"] == live
-        assert got["claude_accounts"]["alpha"] == {"live": True, "five_hour": window, "weekly": window, "_scoped": [{"label": "7d:scoped", **window}]}
-        assert http.calls == [("usage", "Bearer beta-token")]
+        assert got["claude_accounts"] == {"alpha": {"live": True, **live}, "beta": {"live": False, "weekly": window, **notes}}, got
+        assert "Claude beta (cached 600s; refresh failed: HTTPError: HTTP Error 429: Too Many Requests)  7d " in text, text
+        assert http.calls == []
 
 
 def test_accounts_directory_read_failure_preserves_live_output(tmp):

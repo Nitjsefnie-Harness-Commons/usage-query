@@ -957,7 +957,7 @@ def query_claude_accounts(live_result, errors):
             if reading is not None:
                 accounts[name] = {"live": name == live}
                 accounts[name].update((key, reading[key]) for key in
-                                      ("five_hour", "weekly", "_scoped")
+                                      ("five_hour", "weekly", "_scoped", "_stale_age", "_stale_error")
                                       if key in reading)
         except Exception as e:
             errors[f"claude:{name}"] = f"{type(e).__name__}: {e}"

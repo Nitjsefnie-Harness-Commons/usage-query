@@ -46,7 +46,7 @@ def test_pending_swap_uses_stale_cached_stash_without_refresh(tmp):
         old = (accounts / "beta.json").read_bytes()
         rc, raw, _, got = run_json(mod)
         assert rc == 0 and got["errors"] == {} and set(got["claude_accounts"]) == {"alpha", "beta"}, raw
-        assert [got["claude_accounts"]["beta"][window]["pct"] for window in ("five_hour", "weekly")] == [42, 43], got
+        assert [got["claude_accounts"]["beta"][window]["pct"] for window in ("five_hour", "weekly")] == [42, 43] and got["claude_accounts"]["beta"]["_stale_age"] >= 1000, got
         assert (accounts / "beta.json").read_bytes() == old
         assert http.calls == [], "pending swap made a Claude request"
 
