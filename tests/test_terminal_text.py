@@ -28,7 +28,7 @@ def test_escape_shows_control_bidi_and_separator_characters_as_escapes_and_keeps
     text = _load().terminal_text
     assert Path(text.__file__).samefile(_util.script("terminal_text.py")), "not this checkout's terminal_text"
     assert text.escape("a\x00\t\n\r\x1b\x1f\x7f\x80\x9b\x9fb") == "a\\x00\\t\\n\\r\\x1b\\x1f\\x7f\\x80\\x9b\\x9fb"
-    assert text.escape(invisible := "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u2028\u2029") == "".join(f"\\u{ord(char):04x}" for char in invisible)
+    assert text.escape(invisible := "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u2028\u2029\u061c") == "".join(f"\\u{ord(char):04x}" for char in invisible)
     assert text.escape(kept := " ~\xa0é z.ai — 当前用户 ✓\\x1b\u200d\u2010\u2027\u202f") == kept
 
 
