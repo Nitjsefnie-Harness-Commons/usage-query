@@ -57,8 +57,7 @@ def test_every_error_line_reaches_stderr_escaped(tmp):
     failing = mock.Mock(side_effect=RuntimeError(SEQUENCE))
     with mock.patch.multiple(mod, query_claude=failing, query_claude_accounts=accounts, query_openrouter=failing):
         rc, out, err = _main(mod, "--claude")
-    assert (rc, out) == (1, "") and err.splitlines() == [f"Claude: ERROR — RuntimeError: {ESCAPED}", f"Claude b{ESCAPED}: ERROR — {ESCAPED}",
-                                                         f"OpenRouter: ERROR — RuntimeError: {ESCAPED}", f"Claude accounts: ERROR — RuntimeError: {ESCAPED}"], err
+    assert (rc, out) == (1, "") and err.splitlines() == [f"Claude: ERROR — RuntimeError: {ESCAPED}", f"Claude b{ESCAPED}: ERROR — {ESCAPED}", f"OpenRouter: ERROR — RuntimeError: {ESCAPED}", f"Claude accounts: ERROR — RuntimeError: {ESCAPED}"], err
 
 
 def test_a_reading_renders_its_labels_errors_and_notes_escaped_and_json_raw(tmp):

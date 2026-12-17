@@ -412,10 +412,8 @@ def test_every_claude_refresh_attempt_is_logged_by_fingerprint(tmp):
     timeout = TimeoutError("timed out")
     cases = (
         ("live-ok", "alpha", LIVE_REFRESH["live-token-refresh"], "ok rt_new=" + fp("new-refresh")),
-        ("stash-ok", "beta", {"access_token": "new-access", "refresh_token": "new-refresh",
-                              "expires_in": 3600}, "ok rt_new=" + fp("new-refresh")),
-        ("live-http", "alpha", urllib.error.HTTPError("u", 400, "Bad Request", {},
-                                                      io.BytesIO(b'{"error": "invalid_grant"}')), "http 400"),
+        ("stash-ok", "beta", {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}, "ok rt_new=" + fp("new-refresh")),
+        ("live-http", "alpha", urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO(b'{"error": "invalid_grant"}')), "http 400"),
         ("live-timeout", "alpha", timeout, "unknown"),
         ("live-reset", "alpha", urllib.error.URLError(ConnectionResetError("reset")), "unknown"),
     )

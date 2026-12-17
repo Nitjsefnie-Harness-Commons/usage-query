@@ -18,8 +18,7 @@ MODULES = ("query",)
 def _run(tmp, args):
     """Exercise package imports from outside the checkout."""
     env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
-    return subprocess.run([sys.executable, *args], cwd=tmp, env=env, capture_output=True,
-                          text=True, check=False, timeout=120)
+    return subprocess.run([sys.executable, *args], cwd=tmp, env=env, capture_output=True, text=True, check=False, timeout=120)
 
 
 def test_every_module_is_importable_by_name(tmp):
@@ -55,8 +54,7 @@ def test_declared_console_scripts_resolve(tmp):
         path = ROOT / (module.replace(".", os.sep) + ".py")
         assert path.is_file(), f"{command} points at missing module {module}"
         mod = _util.load(str(path), f"entry_{command.replace('-', '_')}")
-        assert callable(getattr(mod, func, None)), (
-            f"{command} points at {target}, which is not callable")
+        assert callable(getattr(mod, func, None)), f"{command} points at {target}, which is not callable"
 
 
 def test_the_distribution_version_is_the_one_setuptools_reads(tmp):
