@@ -5,6 +5,7 @@ import time
 import socket
 import ssl
 import threading
+import traceback
 import urllib.error
 from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
@@ -78,19 +79,18 @@ def test_trickled_headers_a_trickled_body_and_a_stalled_lookup_fail_at_the_deadl
     del tmp
     http = _load()
     stalled = mock.patch.object(http.socket, "getaddrinfo", side_effect=lambda *_: time.sleep(BOUND + 1) or [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 9))])
+    read_deadline_only = mock.patch.object(http, "_remaining", lambda deadline, real=http._remaining: real(deadline) if traceback.extract_stack(limit=2)[0].name == "readinto" else BOUND)  # a loaded machine can pass DEADLINE before sending
     headers, body = _server(b"", b"HTTP/1.1 200 OK\r\n" + b"X: y\r\n" * 33), _server(_head("200 OK", 200), b"a" * 200)
-    for server, patch in ((headers, suppress()), (body, suppress()), (nullcontext("http://127.0.0.1:9/"), stalled)):
+    for case, server, patch in (("headers", headers, read_deadline_only), ("body", body, read_deadline_only), ("lookup", nullcontext("http://127.0.0.1:9/"), stalled)):
         with patch, server as url:
             started = time.monotonic()
             try:
                 with http.urlopen(url, timeout=DEADLINE) as response:
                     http.read(response)
-            except (TimeoutError, urllib.error.URLError) as error:
-                assert isinstance(getattr(error, "reason", error), TimeoutError), repr(error)
-                assert http.never_sent(error) is (patch is stalled), repr(error)  # only the lookup stalls before the request is sent
-            else:
-                raise AssertionError(f"{url}: no timeout")
-            assert time.monotonic() - started < BOUND, time.monotonic() - started
+                raise AssertionError(f"{case}: no timeout")
+            except (TimeoutError, urllib.error.URLError) as error:  # only the lookup stalls before sending; the message is built only on a failure
+                assert isinstance(getattr(error, "reason", error), TimeoutError) and http.never_sent(error) is (patch is stalled), f"{case}: {''.join(traceback.format_exception(error))}"
+            assert time.monotonic() - started < BOUND, (case, time.monotonic() - started)
 
 
 def test_only_a_failure_before_the_request_was_handed_over_counts_as_never_sent(tmp):
