@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       replace:
-        description: 'Replace the assets of a release that already has them'
+        description: 'Replace the assets of a release still in draft (a published release is immutable)'
         required: false
         type: boolean
         default: false
@@ -60,6 +60,20 @@ jobs:
             exit 1
           fi
           echo "$GITHUB_REF_NAME matches __version__."
+
+      - name: Refuse a commit not on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        # tag.yml's check: a human can push a v* tag at any commit.
+        run: |
+          sha="$(git rev-parse HEAD)"
+          status="$(gh api "repos/$REPO/compare/main...$sha" --jq .status)" || status=error
+          if [ "$status" != behind ] && [ "$status" != identical ]; then
+            echo "Refusing to release $sha: it is not on main (compare: $status)" >&2
+            exit 1
+          fi
+          echo "$sha is on main"
 
       - name: Wait for the other checks on this commit
         env:
@@ -165,6 +179,8 @@ jobs:
           name: wheel
           path: dist/*.whl
           if-no-files-found: error
+          # Re-run all jobs uploads again; the reproduced wheel is identical.
+          overwrite: true
 
   publish:
     needs: build
@@ -179,6 +195,33 @@ jobs:
       attestations: write
 
     steps:
+      - name: Stop before attesting if the release would refuse
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPLACE: ${{ inputs.replace }}
+        # Decided here, so a refusing run writes no attestation. Existing
+        # assets stay unless dispatched with `replace`, which reaches only a
+        # draft: immutable releases lock a published release's assets.
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/*) tag="${GITHUB_REF#refs/tags/}" ;;
+            *)
+              echo "Not a tag ref ($GITHUB_REF); nothing to publish." >&2
+              exit 1
+              ;;
+          esac
+
+          if assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+               --json assets --jq '.assets | length' 2>/dev/null)" \
+             && [ "$assets" != 0 ] && [ "$REPLACE" != true ]; then
+            echo "Release $tag already has $assets asset(s); not replacing them." >&2
+            echo "A draft's assets can be replaced by dispatching release.yml against $tag" >&2
+            echo "with replace: true; a published release is immutable, so bump the version." >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wheel
@@ -197,32 +240,15 @@ jobs:
       - name: Attach the wheel and its checksums to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          REPLACE: ${{ inputs.replace }}
-        # `gh`, preinstalled and maintained by GitHub, not a third-party
-        # action. Existing assets stay unless dispatched with `replace`;
-        # immutable releases lock a published release's assets anyway, so
-        # `replace` reaches only a draft.
+          TAG: ${{ steps.release.outputs.tag }}
+        # `gh`, preinstalled and maintained by GitHub, not a third-party action.
         run: |
-          case "$GITHUB_REF" in
-            refs/tags/*) tag="${GITHUB_REF#refs/tags/}" ;;
-            *)
-              echo "Not a tag ref ($GITHUB_REF); nothing to publish." >&2
-              exit 1
-              ;;
-          esac
-
-          if assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
-               --json assets --jq '.assets | length' 2>/dev/null)"; then
-            if [ "$assets" != 0 ] && [ "$REPLACE" != true ]; then
-              echo "Release $tag already has $assets asset(s); not replacing them." >&2
-              echo "Dispatch release.yml against $tag with replace: true to replace them." >&2
-              exit 1
-            fi
-            echo "Release $tag exists; uploading its assets."
-            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" \
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG exists; uploading its assets."
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
               dist/*.whl dist/SHA256SUMS --clobber
           else
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
-              --title "$tag" --generate-notes dist/*.whl dist/SHA256SUMS
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TAG" --generate-notes dist/*.whl dist/SHA256SUMS
           fi
-          echo "Published $tag."
+          echo "Published $TAG."
