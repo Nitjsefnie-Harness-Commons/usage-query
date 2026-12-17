@@ -147,9 +147,7 @@ def test_claude_stash_contenders_spend_the_refresh_token_once(tmp):
         def locked():
             assert (accounts / ".lock").exists(), "stash refresh POST ran without the accounts lock"
         endpoint = claude_endpoint(locked)
-        # Both contenders pass the first (briefly locked) snapshot with the
-        # stale pair before either takes the stash lock, so the loser's only
-        # defence is the re-read under that lock.
+        # Both contenders pass the first (briefly locked) snapshot with the stale pair before either takes the stash lock, so the loser's only defence is the re-read under that lock.
         both_stale = threading.Barrier(2)
         real_route = mod._claude_refresh_stash
 
@@ -212,8 +210,7 @@ def posting(http, check):
 
 
 def test_live_pair_refreshes_only_under_claude_codes_lock(tmp):
-    # Every route to the live file: the live path itself, a stash path the snapshot redirects because that
-    # stash is live, a stash a swap makes live before its refresh's lock, and no accounts directory.
+    # Every route to the live file: the live path itself, a stash path the snapshot redirects because that stash is live, a stash a swap makes live before its refresh's lock, and no accounts directory.
     for case in ("live", "redirected-stash", "made-live-stash", "no-accounts-dir"):
         home = os.path.join(tmp, case)
         os.makedirs(home)
@@ -316,8 +313,7 @@ def test_a_stale_claude_code_lock_is_reclaimed_without_waiting(tmp):
 
 
 def test_an_unusable_legacy_lock_is_skipped_as_claude_code_skips_it(tmp):
-    # Claude Code logs a non-ELOCKED legacy-lock error and proceeds without
-    # it; treating that error as "held" would wait out the deadline instead.
+    # Claude Code logs a non-ELOCKED legacy-lock error and proceeds without it; treating that error as "held" would wait out the deadline instead.
     with setup(tmp, {"new-access": 25}, LIVE_REFRESH) as (mod, accounts, http):
         install(accounts)
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
@@ -481,8 +477,7 @@ def test_live_write_keeps_what_another_writer_added_after_our_read(tmp):
 
 
 def test_live_write_saves_to_the_stash_when_a_newer_pair_is_stored(tmp):
-    # A /login to another account during our POST: its pair stays live, and
-    # ours goes to the posting account's stash, as Claude Code's own save does.
+    # A /login to another account during our POST: its pair stays live, and ours goes to the posting account's stash, as Claude Code's own save does.
     with setup(tmp, {"new-access": 25}, LIVE_REFRESH) as (mod, accounts, http):
         install(accounts)
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
@@ -615,8 +610,7 @@ def test_a_storage_lock_timeout_after_the_post_still_saves_the_rotated_pair(tmp)
 
 
 def test_a_response_read_timeout_stays_an_account_error(tmp):
-    # A read timeout after the request was sent may have spent the token: it
-    # is no lock timeout, so it is reported, not hidden behind the cache.
+    # A read timeout after the request was sent may have spent the token: it is no lock timeout, so it is reported, not hidden behind the cache.
     payload = {"five_hour": {"utilization": 7, "resets_at": None}, "seven_day": {"utilization": 8, "resets_at": None}}
     with setup(tmp, {}, {"live-token-refresh": TimeoutError("The read operation timed out")}) as (mod, accounts, _):
         install(accounts)
@@ -656,9 +650,7 @@ def test_live_write_waits_for_claude_codes_storage_lock_and_rereads(tmp):
 
 
 def test_a_swap_cannot_hand_a_live_refreshs_token_to_a_stash_refresh(tmp):
-    # While the live refresh POSTs, a switcher swap (taking the accounts lock)
-    # followed by a refresh of the swapped-out stash would send the same
-    # refresh token again, unless the live refresh holds the accounts lock.
+    # While the live refresh POSTs, a switcher swap (taking the accounts lock) followed by a refresh of the swapped-out stash would send the same refresh token again, unless the live refresh holds the accounts lock.
     with setup(tmp) as (mod, accounts, _):
         install(accounts)
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
@@ -689,9 +681,7 @@ def test_a_swap_cannot_hand_a_live_refreshs_token_to_a_stash_refresh(tmp):
 
 
 def test_a_live_refresh_whose_pair_was_swapped_out_refreshes_the_stash(tmp):
-    # A stash path redirected to the live file takes the live route; a swap
-    # before that route's locked re-read leaves the pair in the stash, and the
-    # rotation must land there, not in the new live account's file.
+    # A stash path redirected to the live file takes the live route; a swap before that route's locked re-read leaves the pair in the stash, and the rotation must land there, not in the new live account's file.
     with setup(tmp, {"new-access": 25}, LIVE_REFRESH) as (mod, accounts, http):
         install(accounts)
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)

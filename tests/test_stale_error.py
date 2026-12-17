@@ -134,9 +134,7 @@ def _each(tmp, check, providers=PROVIDERS):
 
 def test_a_failed_fetch_served_from_cache_carries_the_error(tmp):
     def check(rig):
-        # With nothing cached the same failure is an error: this pins the
-        # "<ExceptionType>: <message>" form `_stale_error` has to repeat.
-        for record in (None, *rig.unusable()):
+        for record in (None, *rig.unusable()):  # With nothing cached the same failure is an error: this pins the "<ExceptionType>: <message>" form `_stale_error` has to repeat.
             if record is not None:
                 rig.seed(record=record)
             rc, raw, _ = rig.main("--json")
@@ -147,8 +145,7 @@ def test_a_failed_fetch_served_from_cache_carries_the_error(tmp):
         rc, entry, errors, err = rig.entry()
         assert entry["_stale_age"] == STALE_FOR, entry
         assert entry["_stale_error"] == rig.error, entry
-        # A stale-served provider is still a reading, not a query failure.
-        assert rc == 0 and errors == {} and err == "", (rc, errors, err)
+        assert rc == 0 and errors == {} and err == "", (rc, errors, err)  # A stale-served provider is still a reading, not a query failure.
         rc, cell, _, err = rig.cell()
         assert cell == f"{rig.display} (cached {STALE_FOR}s; refresh failed: {rig.error})", cell
         assert rc == 0 and err == "", (rc, err)
@@ -181,7 +178,6 @@ def test_cache_hits_and_refresh_failures_at_the_ttl_boundary(tmp):
         rc, cell, text, _ = rig.cell()
         assert cell == rig.display and "refresh failed" not in text, text
         assert rig.fetch.call_count == 0, rig.fetch.call_args_list
-
         rig.seed(rig.ttl + 1)
         rc, entry, errors, _ = rig.entry()
         assert rc == 0 and errors == {}, (rc, errors)
@@ -249,7 +245,6 @@ def test_a_429_holds_every_later_run_off_the_endpoint_until_the_backoff_ends(tmp
         rig.fetch.side_effect, rig.outcome, record["backoff"]["until"] = rig._answer, rig.payload, NOW  # the hold is over
         rig.seed(record=record)
         assert "_stale_error" not in rig.entry()[1] and "backoff" not in json.loads(Path(rig.cache).read_text(encoding="utf-8"))
-
     _each(tmp, check, PROVIDERS[1:])
 
 
@@ -265,7 +260,6 @@ def test_cached_windows_keep_their_own_pace_and_recovery(tmp):
             assert (weekly["pace_pct"], weekly["recover_in"]) == (50, "1d18h"), weekly
             row = rig.mod._table_rows(rig.display, reading)[0]
             assert (row[2], row[3], row[6]) == ("60%", "40%", "OVER PACE (on pace in 1h00m)"), row
-
     _each(tmp, check)
 
 
@@ -346,20 +340,16 @@ def test_cached_fetch_reports_an_error_only_for_a_fetch_that_raised(tmp):
     path = os.path.join(tmp, "cache.json")
     Path(path).write_text(json.dumps({"fetched_at": time.time() - 600, "data": {"v": 1}}), encoding="utf-8")
     never = mock.Mock(side_effect=AssertionError("fetched"))
-    # live=False: no attempt, so no error to report.
-    assert mod._cached_fetch(path, never, None, live=False)[0] == {"v": 1}
+    assert mod._cached_fetch(path, never, None, live=False)[0] == {"v": 1}  # live=False: no attempt, so no error to report.
     assert mod._cached_fetch(path, never, None, live=False)[2:] == (None,)
     never.assert_not_called()
-    # live: the attempt raised, so the error is reported in `errors` form.
-    failing = mock.Mock(side_effect=ValueError("down"))
+    failing = mock.Mock(side_effect=ValueError("down"))  # live: the attempt raised, so the error is reported in `errors` form.
     data, age, error = mod._cached_fetch(path, failing, None)
     assert data == {"v": 1} and 599 <= age <= 700, (data, age)
     assert error == "ValueError: down", error
-    # A success is neither stale nor in error.
-    ok = mock.Mock(return_value={"v": 2})
+    ok = mock.Mock(return_value={"v": 2})  # A success is neither stale nor in error.
     assert mod._cached_fetch(path, ok, None) == ({"v": 2}, 0, None)
-    # Nothing cached and no fetch allowed still raises, as before.
-    os.remove(path)
+    os.remove(path)  # Nothing cached and no fetch allowed still raises, as before.
     try:
         mod._cached_fetch(path, never, None, live=False)
     except LookupError:

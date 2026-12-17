@@ -27,8 +27,7 @@ def test_null_five_hour_without_session_limit_is_absent_everywhere(tmp):
         with serving(http, limits=[weekly_limit]):
             rc, raw, err, got = run_json(mod)
         assert rc == 0 and err == "" and got["errors"] == {}, (rc, raw, err)
-        # Absent means the key is omitted, never present as null.
-        assert set(got["usage"]["claude"]) == {"weekly"}, got["usage"]["claude"]
+        assert set(got["usage"]["claude"]) == {"weekly"}, got["usage"]["claude"]  # Absent means the key is omitted, never present as null.
         assert got["usage"]["claude"]["weekly"]["pct"] == 11
         for name, live in (("alpha", True), ("beta", False)):
             entry = got["claude_accounts"][name]

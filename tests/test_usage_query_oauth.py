@@ -44,7 +44,6 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
         return _FakeResponse({"access_token": "access-token-new", "refresh_token": "refresh-token-new", "expires_in": 900, "token_type": "Bearer"})
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
         assert mod._kimi_access_token() == "access-token-new"
-
     assert sent["url"] == mod.KIMI_OAUTH_TOKEN_URL
     assert sent["body"] == {"client_id": "public-client", "grant_type": "refresh_token", "refresh_token": "refresh-token-old"}
     with open(cred, encoding="utf-8") as f:
@@ -168,8 +167,7 @@ def test_codex_maps_the_backend_payload_into_the_rpc_shape(tmp):
     assert spark["primary"]["windowDurationMins"] == 300
     assert spark["secondary"]["windowDurationMins"] == 10080
     assert got["rateLimitResetCredits"]["availableCount"] == 1
-    # ... and the normalizer downstream still reads it, unchanged.
-    out = mod._normalize_codex(got)
+    out = mod._normalize_codex(got)  # ... and the normalizer downstream still reads it, unchanged.
     assert out["weekly"]["pct"] == 95 and out["_plan_type"] == "pro" and out["_reset_credits_available"] == 1
     assert [row["label"] for row in out["_scoped"]] == ["5h:GPT-Codex-Spark", "7d:GPT-Codex-Spark"]
 
@@ -210,7 +208,6 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
     seen = {}
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
         got = mod._codex_rate_limits()
-
     assert sent["url"] == mod.CODEX_OAUTH_TOKEN_URL
     assert sent["body"] == {"client_id": mod.CODEX_OAUTH_CLIENT_ID, "grant_type": "refresh_token", "refresh_token": "refresh-token-old"}
     assert seen["headers"]["Authorization"] == "Bearer access-token-new"
@@ -244,9 +241,7 @@ def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
         return _FakeResponse({"access_token": "access-token-new", "refresh_token": "refresh-token-new"})
 
     def flaky(url, headers):
-        # Only the usage request is the subject here; the banked-reset detail
-        # is a second GET behind it and would otherwise be counted as a retry.
-        if url.endswith("/usage"):
+        if url.endswith("/usage"):  # Only the usage request is the subject here; the banked-reset detail is a second GET behind it and would otherwise be counted as a retry.
             calls.append(headers["Authorization"])
             if len(calls) == 1:
                 raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, None)
@@ -254,9 +249,7 @@ def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=flaky):
         got = mod._codex_rate_limits()
     assert len(calls) == 2 and calls[1] == "Bearer access-token-new" and got["rateLimits"]["limitId"] == "codex"
-
-    # A second 401, after the refresh, is a real failure and is not retried.
-    _write_codex_auth(auth, 86400)
+    _write_codex_auth(auth, 86400)  # A second 401, after the refresh, is a real failure and is not retried.
     always_401 = mock.Mock(side_effect=urllib.error.HTTPError("u", 401, "Unauthorized", {}, None))
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", always_401):
         try:
@@ -297,9 +290,7 @@ def test_codex_without_credentials_is_unconfigured_not_broken(tmp):
         assert "not configured on this machine" in str(exc)
     else:
         raise AssertionError("a machine without Codex reported a Codex failure")
-
-    # An API-key login HAS credentials, but no subscription quota windows.
-    auth = os.path.join(tmp, "auth.json")
+    auth = os.path.join(tmp, "auth.json")  # An API-key login HAS credentials, but no subscription quota windows.
     Path(auth).write_text(json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-placeholder", "tokens": None}), encoding="utf-8")
     mod.CODEX_AUTH = auth
     try:
@@ -407,9 +398,7 @@ def test_codex_names_the_banked_resets_from_the_credit_endpoint(tmp):
     assert calls == ["https://chatgpt.com/backend-api/wham/usage", "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"]
     banked = got["rateLimitResetCredits"]["credits"]
     assert [c["id"] for c in banked] == ["RateLimitResetCredit_abc"]
-    # Stored in the app-server spelling: the wire's snake_case stops here, so
-    # the normalizer reads one shape whichever route filled the cache.
-    assert banked[0]["expiresAt"] == "2026-10-05T06:19:12Z"
+    assert banked[0]["expiresAt"] == "2026-10-05T06:19:12Z"  # Stored in the app-server spelling: the wire's snake_case stops here, so the normalizer reads one shape whichever route filled the cache.
     out = mod._normalize_codex(got)
     assert out["_reset_credits"][0]["title"] == "Full reset"
     assert "2026-10-05" in out["_reset_credits"][0]["expires_at"]
@@ -454,10 +443,7 @@ def test_codex_keeps_the_detail_of_every_spendable_banked_reset(tmp):
     payload["rateLimitResetCredits"] = {"availableCount": 2, "credits": [
         {"id": "cred_late", "status": "available", "title": "Full reset", "expiresAt": now + 30 * 86400},
         {"id": "cred_spent", "status": "redeemed", "title": "Full reset", "expiresAt": now + 86400},
-        # Two days plus a margin: the duration is computed against a
-        # clock that has moved on since `now`, and a flat 2d would
-        # render as 1d23h on any run slow enough to cross a second.
-        {"id": "cred_soon", "status": "available", "title": "Half reset", "expiresAt": now + 2 * 86400 + 300}]}
+        {"id": "cred_soon", "status": "available", "title": "Half reset", "expiresAt": now + 2 * 86400 + 300}]}  # Two days plus a margin: the duration is computed against a clock that has moved on since `now`, and a flat 2d would render as 1d23h on any run slow enough to cross a second.
     got = mod._normalize_codex(payload)
     assert got["_reset_credits_available"] == 2
     assert [c["id"] for c in got["_reset_credits"]] == ["cred_soon", "cred_late"]

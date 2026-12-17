@@ -151,8 +151,7 @@ def on_lock_entry(mod, accounts, entry, action):
 
 
 def test_inactive_becomes_live_before_locked_reread_writes_live_file_with_or_without_its_stash(tmp):
-    # Entry 1 is the first snapshot, entry 2 the stash refresh's own lock: a
-    # swap between them moves the refresh to the live route.
+    # Entry 1 is the first snapshot, entry 2 the stash refresh's own lock: a swap between them moves the refresh to the live route.
     for kept in (True, False):  # False: the swap also removes the stash, which is not recreated
         def change(accounts, kept=kept):
             swap(accounts, "beta")
