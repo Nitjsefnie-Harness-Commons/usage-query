@@ -79,6 +79,7 @@
 !/tests/test_claude_pending_swap.py
 !/tests/test_http_request.py
 !/tests/test_locks.py
+!/tests/test_login_during_refresh.py
 !/tests/test_openrouter_balance.py
 !/tests/test_refresh_coordination.py
 !/tests/test_stale_error.py
