@@ -120,14 +120,15 @@ shared locks one at a time: first an OS lock (`flock`, or `msvcrt.locking` on
 Windows) on a private `<lock>.usage-query.oslock` file beside it, held for the
 whole hold and dropped by the kernel when the run ends, so no two runs hold it
 at once, also when both find it stale or one was stopped past its stale age.
-The OS lock's wait counts toward the same deadline. Release removes the
-accounts lock file only while it still carries the owner nonce this run wrote,
-and a lock directory only while it is the one this run created; a lock already
-gone is no error. A lock this run made but could not finish taking (its owner
-nonce could not be written, or one of Claude Code's directories was gone before
-the hold began) is removed at once instead of being left for the reclaim. The
-switcher and Claude Code take no such OS lock, so after a reclaim by age one of
-them can still hold a lock alongside a usage-query run. A
+The OS lock's wait counts toward the same deadline, and a run that gets the OS
+lock at that deadline still tries for the accounts lock file once. Release
+removes the accounts lock file only while it still carries the owner nonce this
+run wrote, and a lock directory only while it is the one this run created; a
+lock already gone is no error. A lock this run made but could not finish taking
+(its owner nonce could not be written, or one of Claude Code's directories was
+gone before the hold began) is removed at once instead of being left for the
+reclaim. The switcher and Claude Code take no such OS lock, so after a reclaim
+by age one of them can still hold a lock alongside a usage-query run. A
 timeout on Claude Code's refresh lock or on
 the accounts lock (and only those) stops the query before a refresh grant and
 serves the last cached reading, labelled stale. A storage-write-lock timeout

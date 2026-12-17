@@ -164,5 +164,10 @@ def test_a_lock_taken_only_in_part_is_released_at_once(tmp):
     assert not os.path.exists(path) and not os.path.exists(made), "a lock this run made was left for the stale reclaim"
 
 
+def test_an_os_lock_taken_at_the_deadline_still_tries_the_lock_file_once(tmp):
+    with _util.load(QUERY, "locks_late").locks.exclusive_lock(os.path.join(tmp, ".lock"), "late", wait=0):
+        assert os.path.exists(os.path.join(tmp, ".lock"))
+
+
 if __name__ == "__main__":
     sys.exit(_util.runner(_util.collect(globals()), "locks_"))
