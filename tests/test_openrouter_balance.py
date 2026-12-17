@@ -45,9 +45,7 @@ def test_absent_script_is_silent_and_never_spawned(tmp):
 
 
 def test_present_script_reports_exact_object_and_text_balance(tmp):
-    mod, _ = setup(tmp, "import json, sys\n"
-                   "assert sys.argv[1:] == ['credits', '--json']\n"
-                   f"print(json.dumps({BALANCE!r}))\n")
+    mod, _ = setup(tmp, "import json, sys\n" "assert sys.argv[1:] == ['credits', '--json']\n" f"print(json.dumps({BALANCE!r}))\n")
     rc, raw, err = run(mod, "--json")
     got = json.loads(raw)
     assert rc == 0 and err == "" and got.get("openrouter") == BALANCE and set(got["usage"]) == {"claude"}, (rc, raw, err)
