@@ -27,7 +27,6 @@ def test_a_kimi_login_during_the_refresh_is_kept_and_reported_beside_the_row(tmp
         del req, timeout
         _write_kimi_cred(mod.KIMI_CRED, login)
         return Response({"access_token": "rot", "refresh_token": "rt-rot", "expires_in": 900})
-
     with mock.patch(_util.URLOPEN, side_effect=token_endpoint), mock.patch.object(mod, "_kimi_client_id", return_value="client"), mock.patch.object(mod, "_get", side_effect=lambda url, headers: seen.update(headers) or {"limits": [{"window": {"duration": 300, "timeUnit": "MINUTE"}, "detail": block}], "usage": block}), redirect_stdout(out), redirect_stderr(err):
         rc = mod.main(["--kimi"])
     assert json.loads(Path(mod.KIMI_CRED).read_text(encoding="utf-8")) == login, "the login was overwritten"
