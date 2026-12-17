@@ -18,6 +18,7 @@ UNSAVED = "changed during the refresh, so the rotated pair was not saved"
 
 def test_a_kimi_login_during_the_refresh_is_kept_and_reported_beside_the_row(tmp):
     mod = _util.load(USAGE_QUERY, "login_during_refresh_kimi")
+    assert Path(mod.__file__).samefile(USAGE_QUERY), "not this checkout's query"
     mod.KIMI_CRED, mod.KIMI_CACHE = os.path.join(tmp, "kimi-code.json"), os.path.join(tmp, "kimi.cache")
     _write_kimi_cred(mod.KIMI_CRED, {"access_token": "old", "refresh_token": "rt-old", "expires_at": 0, "user": "alice"})
     login, block, seen, out, err = {"access_token": "login-new", "refresh_token": "rt-login", "expires_at": time.time() + 900, "user": "bob"}, {"limit": "100", "remaining": "40", "resetTime": "2026-08-28T15:00:00Z"}, {}, io.StringIO(), io.StringIO()
