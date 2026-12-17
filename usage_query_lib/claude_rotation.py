@@ -1,4 +1,4 @@
-"""Rotated Claude pairs kept beside their credential file until it holds them."""
+"""Rotated Claude pairs kept beside a credential file until one holds them."""
 import json
 import os
 import secrets
@@ -21,6 +21,33 @@ def discard(record_path):
             os.remove(path)
 
 
+def stored(path):
+    with open(path, encoding="utf-8") as stream:
+        entry = json.load(stream).get("claudeAiOauth")
+    return entry.get("refreshToken") if isinstance(entry, dict) else None
+
+
+def held(live, directory, fingerprint):
+    """Fingerprints the live file and every stash hold; None if one is unreadable."""
+    try:
+        names = os.listdir(directory)
+    except FileNotFoundError:
+        names = []
+    except OSError:
+        return None
+    found = set()
+    for path in [live, *(os.path.join(directory, n) for n in names if n.endswith(".json") and n != "state.json")]:
+        try:
+            found.add(fingerprint(stored(path)))
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+        except (ValueError, AttributeError, RecursionError):
+            continue
+    return found
+
+
 def record(destination, replaces, entry):
     """Write `entry` beside `destination`, mode 0600; a torn write does not parse."""
     path = os.path.join(os.path.dirname(destination), f"{_PREFIX}{secrets.token_hex(8)}{_SUFFIX}")
@@ -33,31 +60,42 @@ def record(destination, replaces, entry):
     return path
 
 
-def adopt(destination, replaces):
-    """(path, entry) of the record for `destination` rotated from `replaces`; the rest are discarded."""
-    directory, found = os.path.dirname(destination), None
-    try:
-        names = sorted(os.listdir(directory))
-    except OSError:
-        return None
-    for name in names:
-        if not (name.startswith(_PREFIX) and name.endswith(_SUFFIX)):
-            continue
-        path = os.path.join(directory, name)
+def moved(record_path, destination, replaces, entry):
+    """Re-record the pair beside `destination`, then drop the old record."""
+    path = record(destination, replaces, entry)
+    if os.path.exists(path):
+        discard(record_path)
+        return path
+    return record_path
+
+
+def adopt(directories, replaces, holders):
+    """(path, entry) of a record rotated from `replaces`; drops orphaned ones."""
+    found = None
+    for directory in dict.fromkeys(directories):
         try:
-            with open(path, encoding="utf-8") as stream:
-                pending = json.load(stream)
-            if pending["file"] != os.path.abspath(destination):
-                continue
-            entry = pending["claudeAiOauth"]
-            if found is None and pending["replaces"] == replaces and isinstance(entry, dict) and isinstance(entry.get("refreshToken"), str):
-                found = path, entry
-                with suppress(OSError):
-                    os.remove(temp_for(path, path))
-                continue
+            names = sorted(os.listdir(directory))
         except OSError:
             continue
-        except (ValueError, KeyError, TypeError, RecursionError):
-            pass
-        discard(path)
+        for name in names:
+            if not (name.startswith(_PREFIX) and name.endswith(_SUFFIX)):
+                continue
+            path = os.path.join(directory, name)
+            try:
+                with open(path, encoding="utf-8") as stream:
+                    pending = json.load(stream)
+                entry = pending["claudeAiOauth"]
+                usable = isinstance(entry, dict) and isinstance(entry.get("refreshToken"), str)
+                if usable and found is None and pending["replaces"] == replaces:
+                    found = path, entry
+                    with suppress(OSError):
+                        os.remove(temp_for(path, path))
+                    continue
+                if usable and (holders is None or pending["replaces"] in holders):
+                    continue
+            except OSError:
+                continue
+            except (ValueError, KeyError, TypeError, RecursionError):
+                pass
+            discard(path)
     return found

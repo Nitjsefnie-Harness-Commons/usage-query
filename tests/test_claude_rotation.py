@@ -9,7 +9,8 @@ from unittest import mock
 
 import _util
 from test_claude_accounts import credentials, install, setup
-from test_refresh_coordination import LIVE_REFRESH, fp, live_oauth, log_lines
+from test_claude_accounts_lock import swap
+from test_refresh_coordination import LIVE_REFRESH, fp, live_oauth, log_lines, posting
 
 NEWER = {"access_token": "newer-access", "refresh_token": "newer-refresh", "expires_in": 3600}
 
@@ -20,9 +21,12 @@ class Killed(BaseException):
 
 def killed(mod, point):
     """Kill the run waiting for `.storage-write.lock`, or at a credential file's replace, leaving its temp file as a kill does."""
-    def at(real, pattern):
+    dead = []
+
+    def at(real, pattern, once_dead=False):
         def call(path, *args):
-            if fnmatch.fnmatch(os.path.basename(path), pattern):
+            if fnmatch.fnmatch(os.path.basename(path), pattern) and (dead or not once_dead):
+                dead.append(path)
                 raise Killed(point)
             return real(path, *args)
         return call
@@ -30,7 +34,7 @@ def killed(mod, point):
         return mock.patch.object(mod.locks, "mkdir_lock", side_effect=at(mod.locks.mkdir_lock, ".storage-write.lock"))
     stack = contextlib.ExitStack()
     stack.enter_context(mock.patch.object(mod.os, "replace", side_effect=at(os.replace, ".credentials.*.tmp")))
-    stack.enter_context(mock.patch.object(mod.os, "remove", side_effect=at(os.remove, ".credentials.*.tmp")))
+    stack.enter_context(mock.patch.object(mod.os, "remove", side_effect=at(os.remove, ".credentials.*.tmp", once_dead=True)))
     return stack
 
 
@@ -73,6 +77,34 @@ def test_a_pending_rotation_is_dropped_once_its_predecessor_is_replaced_and_refr
             assert http.calls == [("refresh", "live-token-refresh"), ("refresh", then)], (case, http.calls)
             assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "newer-refresh" and pending(Path(mod.CLAUDE_CRED).parent) == [], case
             assert [line[3] for line in log_lines(accounts)] == ["sent", *(["adopted rt_new=" + fp("new-refresh")] if case == "stale" else []), "sent", "ok rt_new=" + fp("newer-refresh")], case
+
+
+def test_a_swap_after_the_kill_hands_the_rotated_pair_to_the_stash_refresh(tmp):
+    with setup(tmp, {}, LIVE_REFRESH) as (mod, accounts, http):
+        install(accounts)
+        credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
+        with killed(mod, "storage-lock"), contextlib.suppress(Killed):
+            mod._claude_access_token(mod.CLAUDE_CRED, {})
+        swap(accounts, "beta")
+        with killed(mod, "replace"), contextlib.suppress(Killed):  # the adopting run dies too
+            mod._claude_access_token(str(accounts / "alpha.json"), {})
+        assert mod._claude_access_token(str(accounts / "alpha.json"), {}) == "new-access" and http.calls == [("refresh", "live-token-refresh")], http.calls
+        assert json.loads((accounts / "alpha.json").read_text(encoding="utf-8"))["claudeAiOauth"]["refreshToken"] == "new-refresh"
+        assert pending(Path(mod.CLAUDE_CRED).parent) == pending(accounts) == [], (pending(Path(mod.CLAUDE_CRED).parent), pending(accounts))
+
+
+def test_a_login_during_the_post_then_a_killed_stash_save_leaves_the_pair_to_that_stash(tmp):
+    with setup(tmp, {}, {**LIVE_REFRESH, "other-login-refresh": NEWER}) as (mod, accounts, http):
+        install(accounts)
+        credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
+        with posting(http, lambda: credentials(Path(mod.CLAUDE_CRED), "other-login", stale=True)), killed(mod, "replace"), contextlib.suppress(Killed):
+            mod._claude_access_token(mod.CLAUDE_CRED, {})
+        assert (pending(Path(mod.CLAUDE_CRED).parent), pending(accounts)) == ([], ["rotation", "tmp"])
+        assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "newer-access" and pending(accounts) == ["rotation", "tmp"], "a refresh of another pair dropped the record its stash still needs"
+        (accounts / "live").write_text("beta\n", encoding="utf-8")  # the switcher files the new login under another name
+        assert mod._claude_access_token(str(accounts / "alpha.json"), {}) == "new-access" and http.calls == [("refresh", "live-token-refresh"), ("refresh", "other-login-refresh")], http.calls
+        assert json.loads((accounts / "alpha.json").read_text(encoding="utf-8"))["claudeAiOauth"]["refreshToken"] == "new-refresh"
+        assert pending(Path(mod.CLAUDE_CRED).parent) == pending(accounts) == [], (pending(Path(mod.CLAUDE_CRED).parent), pending(accounts))
 
 
 if __name__ == "__main__":
