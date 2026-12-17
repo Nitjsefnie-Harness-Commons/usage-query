@@ -837,7 +837,7 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
     '_stale_error': str?} normalized, or raises. A fresh cache answers as-is; in
     a cache-file 429 backoff _claude_header_probe reads the windows; else one
     live fetch, whose 429 starts it and runs the probe. Failing those, or a
-    refresh that http_request.never_sent, the last cache answers however stale, with '_stale_age' (s) and
+    refresh that never reached the token endpoint (http_request.never_sent), the last cache answers however stale, with '_stale_age' (s) and
     '_stale_error' ('<ExceptionType>: <message>', as in `errors`). Outside a
     backoff, a pending swap, or Claude Code's refresh lock or the accounts lock
     held past CLAUDE_CODE_LOCK_WAIT (2 s), serves the cache with '_stale_age'
@@ -1173,7 +1173,7 @@ def query_kimi(errors=None):
     5h window = limits[] entry whose window is 300 MINUTE (falls back to the
     first limit); weekly = the top-level `usage` block. Percentages are
     used/limit*100, the same 'how full' utilization sense as the Claude side.
-    On a failed live fetch, or a refresh that http_request.never_sent, we fall back to the last cached payload (however
+    On a failed live fetch, or a refresh that never reached the token endpoint (http_request.never_sent), we fall back to the last cached payload (however
     stale), tagged with '_stale_age' seconds and '_stale_error' — same as the
     Claude side."""
     _require_configured("Kimi", KIMI_CRED)
