@@ -59,7 +59,6 @@ def refreshing(tmp, name="alpha", change=None, allow_held=False):
             if req.full_url == mod.CLAUDE_OAUTH_TOKEN_URL and change:
                 change(accounts)
             return answer
-
         with mock.patch(_util.URLOPEN, side_effect=request):
             yield mod, accounts, http
 
@@ -107,7 +106,6 @@ def test_live_stays_live_persists_under_lock_to_live_file(tmp):
                 assert Path(src).parent == Path(dst).parent
                 replacements.append(Path(dst))
             return real_replace(src, dst)
-
         errors = {}
         with mock.patch.object(mod.os, "replace", side_effect=replace):
             got = query(mod, accounts, "alpha", errors)
@@ -129,7 +127,6 @@ def test_inactive_stays_inactive_persists_under_lock_to_stash(tmp):
                 assert Path(src).parent == accounts
                 destinations.append(Path(dst))
             return real_replace(src, dst)
-
         errors = {}
         with mock.patch.object(mod.os, "replace", side_effect=replace):
             got = query(mod, accounts, "beta", errors)
@@ -150,7 +147,6 @@ def on_lock_entry(mod, accounts, entry, action):
             action(accounts)
         with real(directory):
             yield
-
     return mock.patch.object(mod, "_claude_accounts_lock", side_effect=lock)
 
 
@@ -210,7 +206,6 @@ def test_live_marker_or_stash_lost_during_refresh_still_updates_live_file(tmp):
                 (accounts / name).write_bytes(value)
             else:
                 (accounts / name).write_text(value + "\n", encoding="utf-8")
-
         with refreshing(str(home), change=lose) as (mod, accounts, _):
             stash = (accounts / "alpha.json").read_bytes()
             errors = {}
@@ -247,7 +242,6 @@ def test_swap_between_marker_and_credential_read_cannot_misidentify_pair(tmp):
                 deferred.clear()
                 swap(accounts, "beta", locked=False)
             return http(req, timeout)
-
         errors = {}
         with mock.patch("builtins.open", side_effect=opened), mock.patch(_util.URLOPEN, side_effect=request):
             assert switch_error(query, mod, accounts, "alpha", errors) == SWITCHED
@@ -280,7 +274,6 @@ def test_snapshot_lock_deadline_does_not_refresh(tmp):
             assert 0 < seconds <= 0.1
             clock[0] += seconds
             sleeps.append(seconds)
-
         with held_by_process(accounts / ".lock") as child:
             with mock.patch.object(mod.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(mod.time, "sleep", side_effect=sleep):
                 rc, raw, _, got = run_json(mod)
@@ -308,7 +301,6 @@ def test_stale_lock_is_removed_and_refresh_persists(tmp):
                 assert flags == os.O_CREAT | os.O_EXCL | os.O_WRONLY and mode == 0o600
                 acquired.append(path)
             return real_open(path, flags, mode)
-
         errors = {}
         with mock.patch.object(mod.os, "open", side_effect=opened), mock.patch.object(mod.time, "sleep", side_effect=AssertionError("stale lock was not reclaimed immediately")):
             got = query(mod, accounts, "alpha", errors)
@@ -328,7 +320,6 @@ def test_no_accounts_directory_refreshes_without_creating_lock(tmp):
             if Path(path).name == ".lock":
                 locks.append(path)
             return real_open(path, flags, mode)
-
         errors = {}
         with mock.patch.object(mod.os, "open", side_effect=opened):
             got = query(mod, accounts, "alpha", errors)
@@ -356,7 +347,6 @@ def test_unidentified_starting_live_account_persists_live_pair(tmp):
                     assert (directory / ".lock").exists(), "unidentified live write was not locked"
                     assert Path(src).parent == Path(dst).parent
                 return replace_fn(src, dst)
-
             errors = {}
             with mock.patch.object(mod.os, "replace", side_effect=replace):
                 got = query(mod, accounts, "alpha", errors)

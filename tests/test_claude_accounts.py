@@ -118,7 +118,6 @@ def test_empty_accounts_directory_does_not_read_marker(tmp):
         def opened(path, *args, **kwargs):
             assert Path(path) != accounts / "live", "empty accounts read live marker"
             return real_open(path, *args, **kwargs)
-
         with mock.patch("builtins.open", side_effect=opened):
             assert_legacy(mod)
 
@@ -166,7 +165,6 @@ def test_null_window_on_inactive_account_reads_as_inactive(tmp):
                     # inactive 0% window; without one the window is absent.
                     payload["limits"] = [{"group": "session", "percent": 0}]
                 return Response(payload)
-
             with mock.patch(_util.URLOPEN, side_effect=request):
                 rc, raw, err, got = run_json(mod)
             assert rc == 0 and err == "" and got["errors"] == {}, (src, rc, raw, err)
@@ -187,7 +185,6 @@ def scoped_accounts(tmp):
                 scopes = (("Model Two", 73), ("Model One", 39))
             payload["limits"] = [{"group": "weekly", "scope": {"model": {"display_name": model}}, "percent": pct, "resets_at": None} for model, pct in scopes]
             return Response(payload)
-
         with mock.patch(_util.URLOPEN, side_effect=request):
             yield mod, http
 
@@ -278,7 +275,6 @@ def test_failed_stash_write_preserves_original(tmp):
                 stream.write("partial")
                 raise OSError("write failed")
             return real_dump(value, stream, *args, **kwargs)
-
         with mock.patch.object(mod.json, "dump", side_effect=fail_dump):
             rc, raw, _ = run(mod, "--json")
         assert rc == 1 and "write failed" in json.loads(raw)["errors"]["claude:beta"]
@@ -300,7 +296,6 @@ def test_stash_replace_uses_same_directory_and_preserves_old_on_failure(tmp):
                 assert json.loads(Path(src).read_text(encoding="utf-8"))["claudeAiOauth"]["accessToken"] == "beta-new"
                 raise OSError("replace failed")
             return real_replace(src, dst)
-
         with mock.patch.object(mod.os, "replace", side_effect=fail_replace):
             rc, raw, _ = run(mod, "--json")
         assert replacements == [(accounts, accounts / "beta.json")]
@@ -397,7 +392,6 @@ def test_marker_read_failure_is_reported_in_json_and_text(tmp):
             if Path(path) == accounts / "live":
                 raise PermissionError("marker unreadable")
             return real_open(path, *args, **kwargs)
-
         with mock.patch("builtins.open", side_effect=opened):
             rc, _, _, got = run_json(mod)
             assert rc == 1 and "claude_accounts" not in got
