@@ -400,15 +400,16 @@ python3 run_tests.py                                             # the suite
 git ls-files -co --exclude-standard '*.py' | xargs pylint        # lint
 git ls-files -co --exclude-standard '*.py' | xargs pycodestyle   # lint
 pyright                                                          # types
-pip-audit -r requirements-dev.txt -r requirements-test.txt       # audit
+for f in requirements*.txt; do pip-audit -r "$f"; done           # audit
 actionlint .github/workflows/*.yml && zizmor .github/workflows/  # workflows
 ```
 
-`pip install -r requirements-dev.txt -r requirements-test.txt` gets the
-pinned toolchain. Use `-co --exclude-standard`, not a bare `git ls-files`:
-a brand-new module is untracked until you stage it, and pylint would
-otherwise report a clean run over every file except the one you just
-wrote.
+`pip install --require-hashes --only-binary=:all: -r requirements-dev.txt`
+and `pip install -r requirements-test.txt` (a hashed and an unhashed file
+cannot share one pip run) get the pinned toolchain. Use
+`-co --exclude-standard`, not a bare `git ls-files`: a brand-new module is
+untracked until you stage it, and pylint would otherwise report a clean
+run over every file except the one you just wrote.
 
 Coverage:
 
@@ -434,7 +435,7 @@ never lower it to turn a build green.
 | `tests` | `run_tests.py` across 3 OSes × Python 3.14 and 3.15, plus a single-run coverage job — the matrix would otherwise report the same coverage number six times. |
 | `lint` / `types` | pylint + pycodestyle, and pyright. |
 | `codeql` | Security analysis of the Python code and the workflow files (`python` and `actions`, both with `security-extended`). Findings go to the Security tab and the workflow is not set to fail on them; on a pull request GitHub's separate *Code scanning results* check does fail by default on an error, critical or high severity finding. Weekly cron on top of push: it re-analyses the default branch even after weeks with no push that touches more than Markdown, `LICENSE` or `.gitignore`, and GitHub's docs say scanning on a schedule informs you about the latest vulnerabilities and errors that GitHub, security researchers and the community discover, even when developers aren't actively maintaining the repository. |
-| `audit` | `Nitjsefnie-Actions/dependency-audit`: `pip-audit` over `requirements-dev.txt` and `requirements-test.txt`, each manifest audited alone and resolved to its full transitive tree, retrying only transport and service failures. Runs on every push and pull request, when `ci gate` calls it, and on a **daily** cron: this answers "is a version we froze months ago still safe", and that answer changes with no commit here to hang it on. |
+| `audit` | `Nitjsefnie-Actions/dependency-audit`: `pip-audit` over every root `requirements*.txt`, each manifest audited alone and resolved to its full transitive tree, retrying only transport and service failures. Runs on every push and pull request, when `ci gate` calls it, and on a **daily** cron: this answers "is a version we froze months ago still safe", and that answer changes with no commit here to hang it on. |
 | `actionlint` | `actionlint` + `zizmor` over the workflow YAML. A broken workflow does not go red, it silently stops running. The actionlint build is Nitjsefnie-OSC/actionlint's, which accepts the `queue: max` key `claim` sets. |
 | `claim` | `Nitjsefnie-Actions/claim`: `/claim`, `/unclaim` and `/release` comments assign or unassign the commenter on an issue, with per-role claim caps and a 7-day claim expiry. |
 | `pr gate` | `Nitjsefnie-Actions/pr-gate`: checks a non-draft pull request's description against `.github/PULL_REQUEST_TEMPLATE.md` and its assigned issues, and its commits' attribution and Conventional Commits subjects. |
