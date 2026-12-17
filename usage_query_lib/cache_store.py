@@ -133,16 +133,17 @@ def write_probe_failed(path, cached, account) -> None:
     write(path, {**record, "probe_failed_at": time.time()}, account)
 
 
-def borrow_limits(record, path, account) -> None:
-    """Give `record` the `limits` list of `account`'s cache at `path` when it has none."""
+def borrow_limits(record, path, account):
+    """`record`, given the scope names of `account`'s cache at `path` when it has no `limits` list."""
     data = record.get("data")
     if account is None or isinstance(data, dict) and isinstance(data.get("limits"), list):
-        return
+        return record
     other, _, stale = read(path, 0, account)
     limits = stale[0].get("limits") if stale and other.get("account") == account else None
-    if isinstance(limits, list):
-        record["data"] = data if isinstance(data, dict) else {}
-        record["data"]["limits"] = [{"_full_at": other["fetched_at"], **it} if it.get("scope") else it for it in limits]
+    if not isinstance(limits, list):
+        return record
+    names = [{"group": it.get("group"), "scope": it["scope"], "_borrowed": True} for it in limits if it.get("scope")]
+    return {**record, "data": {**(data if isinstance(data, dict) else {}), "limits": names}}
 
 
 def write_probed(path, cached, probed, account, live=None):
@@ -152,17 +153,23 @@ def write_probed(path, cached, probed, account, live=None):
     read_at = {"_full_at": (cached or {}).get("fetched_at")}
     if isinstance(data.get("five_hour"), dict):
         data["five_hour"] = {**read_at, **data["five_hour"]}
-    limits = []
+    limits, dropped = [], False
     for it in data.get("limits") or []:
         scope = it.get("scope") or {}
         fresh = (live or {}).get(((scope.get("model") or {}).get("display_name"),
                                   it.get("group")))
         if fresh:
-            it = {k: v for k, v in it.items() if k != "_full_at"} | fresh
+            it = {k: v for k, v in it.items() if k not in ("_full_at", "_borrowed")} | fresh
+        elif it.get("_borrowed"):  # a borrowed name: never its value
+            dropped = True
+            continue
         elif scope:
             it = {**read_at, **it}
         limits.append(it)
-    if limits:
+    if dropped:
+        data.pop("limits")
+        data.update({"limits": limits, "_scopes_unread": True} if limits else {})
+    elif limits:
         data["limits"] = limits
     data.update(probed)
     record.update({"fetched_at": time.time(), "data": data})
