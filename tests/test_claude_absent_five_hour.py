@@ -46,10 +46,7 @@ def test_null_five_hour_without_session_limit_is_absent_everywhere(tmp):
 
 
 def test_session_window_from_either_source_keeps_five_hour(tmp):
-    cases = (
-        ("null-with-session-limit", None, [{"group": "session", "percent": 0}], 0.0),
-        ("present-without-limits", {"utilization": 33, "resets_at": None}, [], 33.0),
-    )
+    cases = (("null-with-session-limit", None, [{"group": "session", "percent": 0}], 0.0), ("present-without-limits", {"utilization": 33, "resets_at": None}, [], 33.0))
     for label, five_hour, limits, pct in cases:
         home = os.path.join(tmp, label)
         os.makedirs(home)
@@ -60,8 +57,7 @@ def test_session_window_from_either_source_keeps_five_hour(tmp):
             assert got["usage"]["claude"]["five_hour"]["pct"] == pct, (label, got)
             with serving(http, five_hour, limits, tokens=("live-token",)):
                 rc, text, _ = run(mod)
-            assert any(line.split()[1:2] == ["5h"] for line in text.splitlines()
-                       if line.startswith("Claude")), (label, text)
+            assert any(line.split()[1:2] == ["5h"] for line in text.splitlines() if line.startswith("Claude")), (label, text)
 
 
 if __name__ == "__main__":
