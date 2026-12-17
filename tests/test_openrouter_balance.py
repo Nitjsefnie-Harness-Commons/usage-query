@@ -15,8 +15,8 @@ import _util
 
 BALANCE = {"total_credits": 170.0, "total_usage": 166.6, "balance": 3.36}
 SPAWNER = ("import os, subprocess, sys, time\n"  # hangs; its child ignores SIGTERM, writes its pid to `started` and holds none of the helper's pipes (a killed helper's reader would wait on them)
-           "subprocess.Popen([sys.executable, '-c', \"import os, signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); open(sys.argv[1] + '/started', 'w').write(str(os.getpid())); time.sleep(60)\", os.path.dirname(os.path.abspath(__file__))], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
-           "time.sleep(60)\n")
+           "subprocess.Popen([sys.executable, '-c', \"import os, signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); open(sys.argv[1] + '/started', 'w').write(str(os.getpid())); time.sleep(120)\", os.path.dirname(os.path.abspath(__file__))], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+           "time.sleep(120)\n")
 
 
 def setup(tmp, source=None):
@@ -51,6 +51,7 @@ def test_present_script_reports_exact_object_and_text_balance(tmp):
     got = json.loads(raw)
     assert rc == 0 and err == "" and got.get("openrouter") == BALANCE and set(got["usage"]) == {"claude"}, (rc, raw, err)
     assert run(mod) == (0, "OpenRouter balance $3.36\n", "")
+    assert Path(mod.helper_process.__file__).samefile(_util.script("helper_process.py")), "not this checkout's helper_process"
 
 
 def test_present_failing_script_records_one_error(tmp):
@@ -79,7 +80,7 @@ def alive(pid):
         return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"  # a zombie no ancestor reaped is dead
     except ProcessLookupError:
         return False
-    except OSError:  # no /proc here
+    except OSError:  # no /proc here, or the pid ended since os.kill: either way the caller's next poll decides
         return True
 
 
@@ -108,9 +109,10 @@ def test_timeout_stops_the_helper_and_its_children_and_keeps_usage(tmp):
         assert_child_stopped(helper)
 
 
-def signal_once_started(helper, sig):
+def signal_once_started(helper, sig, ended):
     wait_for_start(helper)
-    os.kill(os.getpid(), sig)  # also when the child never started, so the run ends and assert_child_stopped says so
+    if not ended.is_set():  # also when the child never started, so the run ends and assert_child_stopped says so
+        os.kill(os.getpid(), sig)
 
 
 def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
@@ -118,15 +120,39 @@ def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
         _util.skip("signalling this process is POSIX-only")
     mod, helper = setup(tmp, SPAWNER)
     mod.TIMEOUT = 60  # beyond signal_once_started's deadline, so a slow start is never mistaken for the helper timing out
-    for sig, raised in ((signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, SystemExit), (signal.SIGHUP, SystemExit)):
+    for sig, raised in ((signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, SystemExit), (signal.SIGHUP, SystemExit), (signal.SIGQUIT, SystemExit), (signal.SIGUSR1, SystemExit)):
         (helper.parent / "started").unlink(missing_ok=True)
-        threading.Thread(target=signal_once_started, args=(helper, sig)).start()
+        (sender := threading.Thread(target=signal_once_started, args=(helper, sig, ended := threading.Event()))).start()
         try:
             run(mod)
             raise AssertionError(f"{sig!r} did not end the query")
-        except raised as stop:  # a trapped SIGTERM/SIGHUP exits 128 + signum, as the untrapped signal would
+        except raised as stop:  # a trapped signal other than SIGINT exits 128 + signum, as the untrapped signal would
             assert raised is KeyboardInterrupt or (stop.code, signal.getsignal(sig)) == (128 + sig, signal.SIG_DFL), (sig, stop)
+        finally:
+            ended.set()
+            sender.join()
         assert_child_stopped(helper)
+
+
+def test_signal_before_the_group_kill_is_armed_still_stops_the_helper(tmp):
+    if os.name != "posix":
+        _util.skip("signalling this process is POSIX-only")
+    mod, helper = setup(tmp, SPAWNER)
+    real, sent = os.read, []
+
+    def read(fd, size):  # Popen's first read returns once the helper has exec'd, before Popen returns and the group kill is armed
+        data = real(fd, size)
+        if not sent:
+            sent.append(wait_for_start(helper))
+            os.kill(os.getpid(), signal.SIGTERM)
+        return data
+    with mock.patch.object(os, "read", read):
+        try:
+            run(mod)
+            raise AssertionError("SIGTERM did not end the query")
+        except SystemExit as stop:
+            assert stop.code == 128 + signal.SIGTERM, stop
+    assert_child_stopped(helper)
 
 
 def test_invalid_json_or_balance_is_an_error(tmp):

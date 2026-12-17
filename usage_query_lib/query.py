@@ -133,19 +133,16 @@ import math
 import os
 import re
 import shutil
-import signal
 import stat
-import subprocess
 import sys
 import tempfile
-import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta, timezone
-from . import cache_store, claude_probe, claude_rotation, claude_state, http_request, locks, terminal_text, zai_schedule
+from . import cache_store, claude_probe, claude_rotation, claude_state, helper_process, http_request, locks, terminal_text, zai_schedule
 
 __version__ = "1.12.0"
 
@@ -980,31 +977,9 @@ def query_openrouter():
     script = os.path.expanduser("~/.agent-bundle/scripts/openrouter_key.py")
     if not os.path.isfile(script):
         return None
-    argv, posix = [sys.executable, script, "credits", "--json"], os.name == "posix"
-    # Its own session on POSIX, so a timeout or Ctrl-C can kill the processes it started too. That session misses a
-    # SIGTERM or SIGHUP sent to our group, so while it runs one that would end us exits through the same group kill.
-    traps = (signal.SIGTERM, signal.SIGHUP) if posix and threading.current_thread() is threading.main_thread() else ()
-    saved = {sig: signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
-             for sig in traps if signal.getsignal(sig) == signal.SIG_DFL}
-    try:
-        with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              text=True, start_new_session=posix) as proc:
-            try:
-                out, err = proc.communicate(timeout=TIMEOUT)
-            except BaseException:
-                if posix:
-                    with suppress(ProcessLookupError, PermissionError):  # macOS: EPERM for an all-zombie group
-                        os.killpg(proc.pid, signal.SIGKILL)
-                else:
-                    proc.kill()
-                    proc.communicate()
-                raise
-    finally:
-        for sig, handler in saved.items():
-            signal.signal(sig, handler)
-    if proc.returncode:
-        raise subprocess.CalledProcessError(proc.returncode, argv, out, err)
-    credit_info = json.loads(out)
+    done = helper_process.run([sys.executable, script, "credits", "--json"], TIMEOUT)
+    done.check_returncode()
+    credit_info = json.loads(done.stdout)
     if not isinstance(credit_info, dict) or not isinstance(credit_info.get("balance"), (int, float)):
         raise ValueError("OpenRouter helper returned no numeric balance")
     return credit_info
