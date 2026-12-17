@@ -14,8 +14,8 @@ from unittest import mock
 import _util
 
 BALANCE = {"total_credits": 170.0, "total_usage": 166.6, "balance": 3.36}
-SPAWNER = ("import os, subprocess, sys, time\n"  # hangs; its child ignores SIGTERM and writes its pid to `started`
-           "subprocess.Popen([sys.executable, '-c', \"import os, signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); open(sys.argv[1] + '/started', 'w').write(str(os.getpid())); time.sleep(60)\", os.path.dirname(os.path.abspath(__file__))])\n"
+SPAWNER = ("import os, subprocess, sys, time\n"  # hangs; its child ignores SIGTERM, writes its pid to `started` and holds none of the helper's pipes (a killed helper's reader would wait on them)
+           "subprocess.Popen([sys.executable, '-c', \"import os, signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); open(sys.argv[1] + '/started', 'w').write(str(os.getpid())); time.sleep(60)\", os.path.dirname(os.path.abspath(__file__))], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
            "time.sleep(60)\n")
 
 
