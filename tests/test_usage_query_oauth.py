@@ -54,7 +54,7 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
     assert stored["expires_at"] > time.time() + 800 and stored["keep_me"] == "untouched"
     if os.name != "nt":
         assert stat.S_IMODE(os.stat(cred).st_mode) == 0o600
-    assert os.listdir(tmp) == ["kimi-code.json"], "temp file left beside the credential"
+    assert sorted(os.listdir(tmp)) == ["kimi-code.json", "kimi-code.json.usage-query.oslock"], "temp file left beside the credential"
 
 
 def test_valid_kimi_token_is_used_without_a_refresh(tmp):
@@ -249,7 +249,7 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
     assert stored["last_refresh"].endswith("Z")
     if os.name != "nt":
         assert stat.S_IMODE(os.stat(auth).st_mode) == 0o600
-    assert os.listdir(tmp) == ["auth.json"], "temp file left beside the credential"
+    assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"], "temp file left beside the credential"
 
 
 def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
@@ -307,7 +307,7 @@ def test_codex_failed_refresh_reports_and_leaves_the_credential_alone(tmp):
     fetch.assert_not_called()
     with open(auth, encoding="utf-8") as f:
         assert json.load(f) == original, "a failed refresh rewrote auth.json"
-    assert os.listdir(tmp) == ["auth.json"]
+    assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"]
 
 
 def test_codex_without_credentials_is_unconfigured_not_broken(tmp):
