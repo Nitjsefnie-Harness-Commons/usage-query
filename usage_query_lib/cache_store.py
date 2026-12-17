@@ -124,7 +124,10 @@ def write_backoff(path, cached, account, retry_after=None):
 
 def probe_held(record, ttl) -> bool:
     failed = (record or {}).get("probe_failed_at")
-    return isinstance(failed, (int, float)) and 0 <= time.time() - failed < ttl
+    try:
+        return isinstance(failed, (int, float)) and 0 <= time.time() - failed < ttl
+    except OverflowError:
+        return False
 
 
 def write_probe_failed(path, cached, account) -> None:
@@ -142,7 +145,8 @@ def borrow_limits(record, path, account):
     limits = stale[0].get("limits") if stale and other.get("account") == account else None
     if not isinstance(limits, list):
         return record
-    names = [{"group": it.get("group"), "scope": it["scope"], "_borrowed": True} for it in limits if it.get("scope")]
+    names = [{"group": it.get("group"), "scope": it["scope"], "_borrowed": True}
+             for it in limits if isinstance(it, dict) and isinstance(it.get("scope"), dict) and it["scope"]]
     return {**record, "data": {**(data if isinstance(data, dict) else {}), "limits": names}}
 
 

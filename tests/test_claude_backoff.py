@@ -87,7 +87,7 @@ def test_a_lost_limits_list_is_read_from_the_same_accounts_other_cache_or_marked
     stash, listed = str(accounts / ".alpha.usage-cache"), [{"group": "weekly", "scope": {"model": {"display_name": "ModelX"}}, "percent": 40, "resets_at": None}]
     probed, fresh = {"seven_day": {"utilization": 49.0, "resets_at": None}}, {("ModelX", "weekly"): {"percent": 60.0, "resets_at": None}}
     other, held = {"account": ["a", "b"], "data": {**PAYLOAD, "limits": listed}}, {"account": ["alpha", None], "data": {"seven_day": PAYLOAD["seven_day"]}, "backoff": {"streak": 1, "until": time.time() + 300}}
-    both = listed + [{**listed[0], "scope": {"model": {"display_name": "ModelY"}}}]
+    both = listed + [{**listed[0], "scope": {"model": {"display_name": "ModelY"}}}, "malformed", {"scope": "malformed"}]  # malformed entries are skipped
     for cred, own, seed, twin, owner, limits, scoped, rows, unread in (  # the other cache gives names only: a scope this run did not read is dropped and marked
             (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", listed, fresh, ["60% 7d:ModelX"], False), (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", listed, {}, [], True),
             (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", both, fresh, ["60% 7d:ModelX"], True), (mod.CLAUDE_CRED, mod.CACHE, held, stash, "alpha", listed, fresh, ["60% 7d:ModelX"], False),
