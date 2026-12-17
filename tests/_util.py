@@ -22,6 +22,7 @@ import so that a broken `__init__` cannot mask a module defect as an
 ImportError."""
 _PACKAGE = sys.modules.setdefault("usage_query_lib_by_path", types.ModuleType("usage_query_lib_by_path"))
 _PACKAGE.__path__ = [SCRIPTS]  # a loaded module's relative imports: this checkout's
+URLOPEN = f"{_PACKAGE.__name__}.http_request.urlopen"
 
 
 def script(name):

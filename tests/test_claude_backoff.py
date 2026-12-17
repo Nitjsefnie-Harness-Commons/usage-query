@@ -122,7 +122,7 @@ def test_a_scoped_window_is_read_from_a_request_on_its_own_model(tmp):
         return {"anthropic-ratelimit-unified-7d-utilization": "0.29", "anthropic-ratelimit-unified-7d_oi-utilization": "0.21", "anthropic-ratelimit-unified-7d_oi-reset": "86400"}
     listing = {"data": [{"id": "model-x-2", "display_name": "Vendor ModelX 2"}, {"id": "model-x-1", "display_name": "Vendor ModelX 1"}, {"id": "model-xl-9", "display_name": "Vendor ModelXL 9"}]}
     limits = [{"group": "weekly", "scope": {"model": {"display_name": name}}} for name in ("ModelX", "Absent")] + [{"group": "weekly", "scope": None}]
-    with mock.patch.object(mod.claude_probe, "_open", side_effect=lambda *_: io.StringIO(json.dumps(listing))), mock.patch.object(mod.claude_probe, "response_headers", side_effect=headers):
+    with mock.patch.object(mod.claude_probe, "_open", side_effect=lambda *_: io.BytesIO(json.dumps(listing).encode())), mock.patch.object(mod.claude_probe, "response_headers", side_effect=headers):
         live = mod._claude_scoped_probe("t", limits)
     assert asked == ["model-x-2"], asked
     assert live == {("ModelX", "weekly"): {"percent": 21.0, "resets_at": "1970-01-02T00:00:00Z"}}, live

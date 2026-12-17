@@ -17,7 +17,7 @@ def serving(http, five_hour=None, limits=None, tokens=("live-token", "beta-token
             if limits is not None:
                 payload["limits"] = limits
         return Response(payload)
-    return mock.patch("urllib.request.urlopen", side_effect=request)
+    return mock.patch(_util.URLOPEN, side_effect=request)
 
 
 def test_null_five_hour_without_session_limit_is_absent_everywhere(tmp):

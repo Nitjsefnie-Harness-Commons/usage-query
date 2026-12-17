@@ -75,7 +75,7 @@ def setup(tmp, tokens=None, refreshes=None):
         credentials(live, "live-token")
         mod.CACHE = str(Path(tmp) / "live-cache")
         http = HTTP(mod, tokens, refreshes)
-        with mock.patch("urllib.request.urlopen", side_effect=http):
+        with mock.patch(_util.URLOPEN, side_effect=http):
             yield mod, live.parent / "accounts", http
 
 
@@ -171,7 +171,7 @@ def test_null_window_on_inactive_account_reads_as_inactive(tmp):
                     payload["limits"] = [{"group": "session", "percent": 0}]
                 return Response(payload)
 
-            with mock.patch("urllib.request.urlopen", side_effect=request):
+            with mock.patch(_util.URLOPEN, side_effect=request):
                 rc, raw, err, got = run_json(mod)
             assert rc == 0 and err == "" and got["errors"] == {}, (src, rc, raw, err)
             beta = got["claude_accounts"]["beta"]
@@ -192,7 +192,7 @@ def scoped_accounts(tmp):
             payload["limits"] = [{"group": "weekly", "scope": {"model": {"display_name": model}}, "percent": pct, "resets_at": None} for model, pct in scopes]
             return Response(payload)
 
-        with mock.patch("urllib.request.urlopen", side_effect=request):
+        with mock.patch(_util.URLOPEN, side_effect=request):
             yield mod, http
 
 
