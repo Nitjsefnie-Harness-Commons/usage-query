@@ -119,7 +119,8 @@ jobs:
           SELF: ${{ github.job }}
         # Three details that are each a way this can be wrong:
         #   - it excludes its own job by exact name, or it would wait on
-        #     itself; `tag` has no check run until this job ends;
+        #     itself. A failed `tag` from an earlier run blocks it: recover
+        #     with "Re-run failed jobs" on that run;
         #   - it requires the `aggregate` check to exist, so it cannot tag
         #     before ci gate has scheduled the legs `aggregate` waits on;
         #   - `cancelled` counts as failure: a newer push superseded it.
@@ -173,10 +174,7 @@ jobs:
     timeout-minutes: 10
 
     permissions:
-      # Creating the tag. release.yml holds its own write permission for the
-      # release itself.
       contents: write
-      # Dispatching release.yml.
       actions: write
 
     steps:
@@ -186,18 +184,38 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
           SHA: ${{ needs.version.outputs.sha }}
           REPO: ${{ github.repository }}
-        # An annotated tag, not lightweight: it records who created it and
-        # when. The API makes the tag object, then the ref that names it.
+        # Annotated, so it records who and when: a tag object, then its ref.
+        # A rerun of this job alone finds its own tag at $SHA and keeps it
+        # (v* tags cannot be deleted); only a 404 means absent.
         run: |
-          tag_sha="$(gh api "repos/$REPO/git/tags" \
-            -f tag="$TAG" -f message="$TAG" -f object="$SHA" -f type=commit \
-            -f 'tagger[name]=github-actions[bot]' \
-            -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' \
-            -f "tagger[date]=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --jq .sha)"
-          gh api "repos/$REPO/git/refs" \
-            -f ref="refs/tags/$TAG" -f sha="$tag_sha" >/dev/null
-          echo "Created $TAG at $SHA."
+          ref="$(gh api "repos/$REPO/git/ref/tags/$TAG" \
+            --jq '"\(.object.type) \(.object.sha)"' 2>&1)" || {
+            case "$ref" in
+              *"(HTTP 404)"*) ref="" ;;
+              *) echo "Could not read tag $TAG: $ref" >&2; exit 1 ;;
+            esac
+          }
+          if [ -n "$ref" ]; then
+            commit="${ref#* }"
+            if [ "${ref%% *}" = tag ]; then
+              commit="$(gh api "repos/$REPO/git/tags/$commit" --jq .object.sha)"
+            fi
+            if [ "$commit" != "$SHA" ]; then
+              echo "Tag $TAG already points at $commit, not $SHA." >&2
+              exit 1
+            fi
+            echo "$TAG already points at $SHA; keeping it."
+          else
+            tag_sha="$(gh api "repos/$REPO/git/tags" \
+              -f tag="$TAG" -f message="$TAG" -f object="$SHA" -f type=commit \
+              -f 'tagger[name]=github-actions[bot]' \
+              -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' \
+              -f "tagger[date]=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --jq .sha)"
+            gh api "repos/$REPO/git/refs" \
+              -f ref="refs/tags/$TAG" -f sha="$tag_sha" >/dev/null
+            echo "Created $TAG at $SHA."
+          fi
           {
             echo "### Tagged \`$TAG\`"
             echo
