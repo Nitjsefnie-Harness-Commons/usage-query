@@ -77,7 +77,7 @@ def test_the_caches_are_private_files_in_this_users_home(tmp):
     assert [os.path.lexists(path) for path in (own, other, link, pid)] == [False, False, True, True]
 
 
-def test_a_backoff_past_the_cap_or_not_finite_is_ignored(tmp):
+def test_an_out_of_range_hold_is_ignored_and_an_unwritable_cache_still_names_its_backoff(tmp):
     mod, cache, cred = rig(tmp, "uq_store_backoff", cached_age=600)
     in_range = time.time() + mod.cache_store.BACKOFF_CAP - 60
     assert not mod.cache_store.probe_held({"probe_failed_at": 10 ** 400}, 60)  # past a float's range: holds nothing
