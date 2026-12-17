@@ -1102,9 +1102,9 @@ def _kimi_refresh(cred, errors):
 
 def _kimi_window_secs(win):
     """Length in seconds of a Kimi limit `window` ({'duration': N, 'timeUnit':
-    'TIME_UNIT_MINUTE'}), for the linear-pace ceiling. Returns None if the field is
-    absent/unrecognized; the caller for the top-level `usage` ('weekly') block —
-    which carries no window today — falls back to KIMI_WEEKLY_SECS (7 days)."""
+    'TIME_UNIT_MINUTE'}), for the linear-pace ceiling. None if the duration is
+    absent/zero or the unit unknown; ValueError if it is non-finite or overflows.
+    The top-level `usage` block has no window: its caller uses KIMI_WEEKLY_SECS."""
     dur = _finite_float(win.get("duration") or 0)
     if not dur:
         return None
