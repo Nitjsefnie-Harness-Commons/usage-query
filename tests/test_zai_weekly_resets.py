@@ -36,20 +36,14 @@ def _load():
 
 def _entry(record_id, expire, available=True):
     """One reset-list record. Ids are synthetic: this repository is public."""
-    return {"recordId": record_id, "grantType": "DIRECT",
-            "expireTime": expire, "available": available}
+    return {"recordId": record_id, "grantType": "DIRECT", "expireTime": expire, "available": available}
 
 
 def _reset_envelope(week, five_hour=()):
     """The /api/biz/customer-package-reset/list shape, synthetic ids only.
     Timestamps are UTC+8 wall-clock strings, as the endpoint sends them."""
-    return {"code": 200, "msg": "Operation successful", "success": True,
-            "data": {"customerId": 1234, "targetType": "PERSONAL",
-                     "organizationId": None, "projectId": None,
-                     "lastFiveHourResetTime": None,
-                     "lastWeekResetTime": "2026-08-22 00:15:42",
-                     "fiveHourResets": list(five_hour),
-                     "weekResets": list(week)}}
+    return {"code": 200, "msg": "Operation successful", "success": True, "data": {
+        "customerId": 1234, "targetType": "PERSONAL", "organizationId": None, "projectId": None, "lastFiveHourResetTime": None, "lastWeekResetTime": "2026-08-22 00:15:42", "fiveHourResets": list(five_hour), "weekResets": list(week)}}
 
 
 def _local(wall):
@@ -87,13 +81,8 @@ def _query(mod, tmp, resets, argv=None, resets_cache=None, quota_cache=None):
     key_file = os.path.join(tmp, "api-key")
     Path(key_file).write_text("k" * 49 + "\n", encoding="utf-8")
     endpoints = _Endpoints(mod, resets)
-    with _zai_sources(mod, files=(key_file,)), \
-            mock.patch.object(mod, "ZAI_CACHE",
-                              quota_cache or os.path.join(tmp, "quota.json")), \
-            mock.patch.object(mod, "ZAI_RESETS_CACHE",
-                              resets_cache or os.path.join(tmp, "resets.json")), \
-            mock.patch.object(mod, "_get_retry", side_effect=endpoints), \
-            _frozen_clock(mod, NOW):
+    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", quota_cache or os.path.join(tmp, "quota.json")), \
+            mock.patch.object(mod, "ZAI_RESETS_CACHE", resets_cache or os.path.join(tmp, "resets.json")), mock.patch.object(mod, "_get_retry", side_effect=endpoints), _frozen_clock(mod, NOW):
         if argv is None:
             return mod.query_zai(), endpoints
         out = io.StringIO()
@@ -110,10 +99,7 @@ def _weekly_line(text):
 
 def test_available_weekly_resets_are_counted_with_the_earliest_expiry(tmp):
     mod = _load()
-    resets = _reset_envelope(
-        [_entry(2, "2026-10-29 00:13:36"), _entry(3, "2026-10-20 08:00:00"),
-         _entry(4, "2026-11-02 12:30:00"), _entry(5, "2026-10-29 00:13:36")],
-        five_hour=[_entry(9, "2026-09-01 00:00:00")])
+    resets = _reset_envelope([_entry(2, "2026-10-29 00:13:36"), _entry(3, "2026-10-20 08:00:00"), _entry(4, "2026-11-02 12:30:00"), _entry(5, "2026-10-29 00:13:36")], five_hour=[_entry(9, "2026-09-01 00:00:00")])
     out, endpoints = _query(mod, tmp, resets)
     block = out["_weekly_resets"]
     assert block["available"] == 4
