@@ -263,30 +263,17 @@ def test_swap_between_marker_and_credential_read_cannot_misidentify_pair(tmp):
 def held_by_process(lock):
     source = (
         "import os, sys, time\n"
-        "from pathlib import Path\n"
-        "sys.path.insert(0, sys.argv[2])\n"
-        "from test_claude_accounts_lock import replace_bytes\n"
         "path = sys.argv[1]\n"
         "fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)\n"
         "with os.fdopen(fd, 'w') as stream:\n"
         "    stream.write(f'{os.getpid()} {time.time()}\\n')\n"
         "try:\n"
         "    print('locked', flush=True)\n"
-        "    command = sys.stdin.readline().strip()\n"
-        "    if command.startswith('swap '):\n"
-        "        accounts = Path(path).parent\n"
-        "        name = command.split()[1]\n"
-        "        live = accounts.parent / '.credentials.json'\n"
-        "        old = (accounts / 'live').read_text(encoding='utf-8').strip()\n"
-        "        replace_bytes(accounts / (old + '.json'), live.read_bytes())\n"
-        "        replace_bytes(live, (accounts / (name + '.json')).read_bytes())\n"
-        "        replace_bytes(accounts / 'live', (name + '\\n').encode())\n"
-        "        print('swapped', flush=True)\n"
-        "        sys.stdin.readline()\n"
+        "    sys.stdin.readline()\n"
         "finally:\n"
         "    os.remove(path)\n"
     )
-    with subprocess.Popen([sys.executable, "-c", source, str(lock), str(Path(__file__).resolve().parent)],
+    with subprocess.Popen([sys.executable, "-c", source, str(lock)],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
         try:
             assert child.stdout.readline().strip() == "locked"
