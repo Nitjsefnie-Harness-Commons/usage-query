@@ -40,6 +40,7 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
         del timeout
         sent["url"] = req.full_url
         sent["body"] = dict(urllib.parse.parse_qsl(req.data.decode("utf-8")))
+        _write_kimi_cred(cred, dict(json.loads(Path(cred).read_text(encoding="utf-8")), added_meanwhile="kept"))
         return _FakeResponse({"access_token": "access-token-new", "refresh_token": "refresh-token-new", "expires_in": 900, "token_type": "Bearer"})
 
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
@@ -52,6 +53,7 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
     assert stored["access_token"] == "access-token-new"
     assert stored["refresh_token"] == "refresh-token-new", "the consumed refresh_token was left on disk"
     assert stored["expires_at"] > time.time() + 800 and stored["keep_me"] == "untouched"
+    assert stored["added_meanwhile"] == "kept", "a field the client wrote during the refresh was dropped"
     if os.name != "nt":
         assert stat.S_IMODE(os.stat(cred).st_mode) == 0o600
     assert sorted(os.listdir(tmp)) == ["kimi-code.json", "kimi-code.json.usage-query.oslock"], "temp file left beside the credential"
@@ -205,6 +207,7 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
         del timeout
         sent["url"] = req.full_url
         sent["body"] = json.loads(req.data.decode("utf-8"))
+        _write_codex_auth(auth, -60, tokens={"refresh_token": "", "account_id": "account-123"}, added_meanwhile="kept")
         return _FakeResponse({"id_token": "id-token-new", "access_token": "access-token-new", "refresh_token": "refresh-token-new"})
 
     seen = {}
@@ -222,7 +225,7 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
     assert stored["tokens"]["id_token"] == "id-token-new"
     assert stored["tokens"]["account_id"] == "account-123"
     assert stored["auth_mode"] == "chatgpt"
-    assert stored["keep_me"] == "untouched"
+    assert stored["keep_me"] == "untouched" and stored["added_meanwhile"] == "kept"
     assert stored["last_refresh"] > "2026-01-01T00:00:00.000000Z"
     assert stored["last_refresh"].endswith("Z")
     if os.name != "nt":

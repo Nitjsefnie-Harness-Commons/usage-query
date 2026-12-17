@@ -590,6 +590,24 @@ def _claude_snapshot_locked(directory, cred_path):
         return json.load(stream), account_name, source
 
 
+def _reread_unless_replaced(path, sent, section=None, field="refresh_token"):
+    """The credential file's JSON object, re-read now, while its refresh token
+    (under `section` when given) is still "" or `sent`, the one this refresh
+    spent; None once a login or logout replaced or removed it."""
+    try:
+        with open(path, encoding="utf-8") as stream:
+            current = json.load(stream)
+    except (OSError, ValueError):
+        return None
+    entry = current.get(section) if section and isinstance(current, dict) else current
+    return current if isinstance(entry, dict) and entry.get(field) in ("", sent) else None
+
+
+def _report_unsaved(errors, provider, path):
+    if errors is not None:
+        errors[provider] = f"{path} changed during the refresh, so the rotated pair was not saved"
+
+
 def _write_live_claude_cred(full, sent):
     """Write a rotated pair into the live file the way Claude Code 2.1.316
     saves one: under its storage write lock, re-reading the file and replacing
@@ -598,13 +616,8 @@ def _write_live_claude_cred(full, sent):
     removed entry or a removed file (a /login or /logout meanwhile) is left as
     it is. Returns (written, lock timeout or None)."""
     def write():
-        try:
-            with open(CLAUDE_CRED, encoding="utf-8") as stream:
-                current = json.load(stream)
-        except (OSError, ValueError):
-            return False
-        oauth = current.get("claudeAiOauth") if isinstance(current, dict) else None
-        if not (isinstance(oauth, dict) and oauth.get("refreshToken") in ("", sent)):
+        current = _reread_unless_replaced(CLAUDE_CRED, sent, "claudeAiOauth", "refreshToken")
+        if current is None:
             return False
         _replace_claude_cred({**current, "claudeAiOauth": full["claudeAiOauth"]}, CLAUDE_CRED)
         return True
@@ -1020,19 +1033,25 @@ def _kimi_client_id():
     return KIMI_OAUTH_CLIENT_ID_FALLBACK
 
 
-def _persist_kimi_cred(cred, resp):
+def _persist_kimi_cred(cred, resp, errors):
     """Atomically write a refreshed Kimi token set back to the credential file,
     preserving 0600 perms. The refresh_token is single-use / rotated, so the
     refresh `resp` carries a NEW refresh_token (and access_token) that REPLACES
     the consumed one; persisting it is mandatory or the next refresh — ours or
     kimi's — fails with invalid_grant. Written via temp file + os.replace so a
-    concurrent reader never sees a torn file. Returns the fresh access token."""
-    updated = dict(cred)
-    for k in ("access_token", "refresh_token", "expires_in", "scope", "token_type"):
-        if resp.get(k) is not None:
-            updated[k] = resp[k]
+    concurrent reader never sees a torn file, onto the file as re-read just
+    before, and only while it still holds the refresh token `cred` sent: a
+    `kimi login` meanwhile is kept and the skip lands in `errors`. Returns the
+    fresh access token."""
+    rotated = {k: resp[k] for k in ("access_token", "refresh_token", "expires_in", "scope", "token_type")
+               if resp.get(k) is not None}
     if resp.get("expires_in") is not None:
-        updated["expires_at"] = time.time() + float(resp["expires_in"])
+        rotated["expires_at"] = time.time() + float(resp["expires_in"])
+    current = _reread_unless_replaced(KIMI_CRED, cred.get("refresh_token"))
+    if current is None:
+        _report_unsaved(errors, "kimi", KIMI_CRED)
+        return {**cred, **rotated}["access_token"]
+    updated = {**current, **rotated}
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(KIMI_CRED),
                                prefix=".kimi-code.", suffix=".tmp")
     try:
@@ -1048,7 +1067,7 @@ def _persist_kimi_cred(cred, resp):
     return updated["access_token"]
 
 
-def _kimi_access_token():
+def _kimi_access_token(errors=None):
     """A usable Kimi access token. Uses the stored access token if it is still
     valid (no network); otherwise refreshes from the refresh_token AND persists
     the rotated tokens back to the credential file (single-use grant — see module
@@ -1068,10 +1087,10 @@ def _kimi_access_token():
     # reuses the winner's rotated pair instead of spending the consumed one.
     with locks.own_lock(KIMI_CRED, "Kimi refresh"):
         cred, access = read()
-        return access or _kimi_refresh(cred)
+        return access or _kimi_refresh(cred, errors)
 
 
-def _kimi_refresh(cred):
+def _kimi_refresh(cred, errors):
     """Run the Kimi refresh grant and persist the rotated pair."""
     refresh = cred.get("refresh_token")
     if not refresh:
@@ -1094,7 +1113,7 @@ def _kimi_refresh(cred):
                 "`kimi login` once to re-authenticate — from then on this script "
                 "persists each rotation, so it will not recur") from e
         raise
-    return _persist_kimi_cred(cred, resp)
+    return _persist_kimi_cred(cred, resp, errors)
 
 
 def _kimi_window_secs(win):
@@ -1123,7 +1142,7 @@ def _kimi_pct(block):
     return used / limit * 100.0 if limit else 0.0
 
 
-def query_kimi():
+def query_kimi(errors=None):
     """{'five_hour': {...}, 'weekly': {...}, '_stale_age': int?,
     '_stale_error': str?} normalized, or
     raises.
@@ -1141,7 +1160,7 @@ def query_kimi():
     if data is None:
         token = None
         try:
-            token = _kimi_access_token()
+            token = _kimi_access_token(errors)
             data = _get(KIMI_URL, {"Authorization": f"Bearer {token}"})
             _write_cache(KIMI_CACHE, data, None)
         except Exception as e:
@@ -1696,14 +1715,21 @@ def _codex_auth():
     return full
 
 
-def _persist_codex_cred(full, resp):
+def _persist_codex_cred(full, resp, errors):
     """Atomically write a refreshed Codex token set back into auth.json,
     preserving every other field and the file's own permissions. OpenAI rotates
     the refresh_token, so the rotated one MUST land on disk or codex's next
     refresh — ours or its own — fails; codex reads this file as its source of
     truth, and it stamps last_refresh alongside the tokens, so we do too.
-    tempfile + os.replace, so a concurrent codex never reads a torn file."""
-    tokens = full.setdefault("tokens", {})
+    tempfile + os.replace, so a concurrent codex never reads a torn file. The
+    write starts from auth.json re-read just before it and happens only while
+    that still holds the refresh token `full` sent: a `codex login` meanwhile
+    is kept and the skip lands in `errors`."""
+    full = _reread_unless_replaced(CODEX_AUTH, full["tokens"]["refresh_token"], "tokens")
+    if full is None:
+        _report_unsaved(errors, "codex", CODEX_AUTH)
+        return resp["access_token"]
+    tokens = full["tokens"]
     for field in ("id_token", "access_token", "refresh_token"):
         if resp.get(field):
             tokens[field] = resp[field]
@@ -1728,7 +1754,7 @@ def _persist_codex_cred(full, resp):
     return tokens.get("access_token") or ""
 
 
-def _codex_refresh(full):
+def _codex_refresh(full, errors):
     """Run codex's refresh grant and persist the rotated set; returns the fresh
     access token. usage-query's own contenders serialize on a lock beside
     auth.json and re-read it: an access token another one rotated in since
@@ -1741,10 +1767,10 @@ def _codex_refresh(full):
         if access and access != sent and (
                 exp is None or exp - time.time() > CODEX_EXPIRY_MARGIN):
             return access
-        return _codex_refresh_locked(full)
+        return _codex_refresh_locked(full, errors)
 
 
-def _codex_refresh_locked(full):
+def _codex_refresh_locked(full, errors):
     refresh = (full.get("tokens") or {}).get("refresh_token")
     if not refresh:
         raise RuntimeError(
@@ -1772,10 +1798,10 @@ def _codex_refresh_locked(full):
             f"retry, or `codex login` if it persists. {detail}") from e
     if not resp.get("access_token"):
         raise RuntimeError("Codex token refresh returned no access_token")
-    return _persist_codex_cred(full, resp)
+    return _persist_codex_cred(full, resp, errors)
 
 
-def _codex_access_token(full):
+def _codex_access_token(full, errors=None):
     """(access token, whether it was just refreshed). The stored token is used
     as-is while its own `exp` is still ahead of CODEX_EXPIRY_MARGIN; a stale one
     is refreshed and persisted first. An unreadable `exp` is not a refresh
@@ -1786,7 +1812,7 @@ def _codex_access_token(full):
     exp = _jwt_expiry(access)
     if exp is None or exp - time.time() > CODEX_EXPIRY_MARGIN:
         return access, False
-    return _codex_refresh(full), True
+    return _codex_refresh(full, errors), True
 
 
 def _codex_window_from_payload(window):
@@ -1867,14 +1893,14 @@ def _codex_rpc_shape(payload):
     return out
 
 
-def _codex_rate_limits():
+def _codex_rate_limits(errors=None):
     """Codex ChatGPT limits, read straight from the backend with Codex's own
     stored OAuth credentials — no `codex` process is started (see the module
     docstring for why). A 401 on a token we did not just refresh is treated as
     "stale despite its exp": refresh once, retry once, then give up.
     """
     full = _codex_auth()
-    token, refreshed = _codex_access_token(full)
+    token, refreshed = _codex_access_token(full, errors)
     url = _codex_usage_url()
     account = (full.get("tokens") or {}).get("account_id") or ""
     while True:
@@ -1889,7 +1915,7 @@ def _codex_rate_limits():
             return shape
         except urllib.error.HTTPError as e:
             if e.code == 401 and not refreshed:
-                token, refreshed = _codex_refresh(full), True
+                token, refreshed = _codex_refresh(full, errors), True
                 continue
             raise RuntimeError(
                 f"Codex rate-limit request failed (HTTP {e.code})") from e
@@ -2166,7 +2192,7 @@ def _banked_spend_note(name, route):
             f"spend one deliberately: {route}")
 
 
-def query_codex():
+def query_codex(errors=None):
     """Normalized Codex quota windows, with fresh-cache and stale fallback.
 
     A failed live fetch serves the last cached payload however stale, tagged
@@ -2183,7 +2209,7 @@ def query_codex():
     stale_age, stale_error = 0, None
     if data is None:
         try:
-            data = _codex_rate_limits()
+            data = _codex_rate_limits(errors)
             _write_cache(CODEX_CACHE, data, account)
         except Exception as e:
             if stale is None:
@@ -2324,8 +2350,8 @@ def main(argv=None):
 
     results, errors, unconfigured = {}, {}, {}
     for account, wanted, query in (("claude", want_claude, lambda: query_claude(errors=errors)),
-                                   ("kimi", want_kimi, query_kimi),
-                                   ("codex", want_codex, query_codex),
+                                   ("kimi", want_kimi, lambda: query_kimi(errors=errors)),
+                                   ("codex", want_codex, lambda: query_codex(errors=errors)),
                                    ("zai", want_zai, query_zai)):
         if not wanted:
             continue
@@ -2385,7 +2411,7 @@ def main(argv=None):
                             resets.get("available") or 0) > 0:
                         provider_notes.append(
                             _banked_spend_note(name, _ZAI_SPEND_ROUTE))
-            elif account in errors and not args.quiet:
+            if account in errors and not args.quiet:
                 print(terminal_text.escape(f"{name}: ERROR — {errors[account]}"), file=sys.stderr)
             if account == "claude":
                 for name, reading in (accounts or {}).items():
