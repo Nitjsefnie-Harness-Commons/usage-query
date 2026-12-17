@@ -7,7 +7,7 @@ name = "usage-query"
 dynamic = ["version"]
 description = "Rate-limit and quota utilization across Claude Code, Kimi, Codex and z.ai accounts"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = "MIT"
 authors = [{ name = "Nitjsefnie" }]
 keywords = ["claude", "codex", "kimi", "zai", "rate-limit", "quota", "usage"]
