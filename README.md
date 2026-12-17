@@ -258,7 +258,10 @@ list that neither request refreshed keeps its last value and carries
 `five_hour` or `_scoped` entry, in the table as `(cached Ns)` after the window
 label. When neither cache holds a `limits[]` list during a backoff, or a scope
 named by the other cache was dropped, the account's model-scoped rows cannot all
-be read, and the reading carries `_scoped_unread`, the backoff note
+be read. A drop is recorded in the account's cache file, so later runs in a
+backoff report the same, even when they show every row the file kept, until a
+successful usage read replaces the file. Such a reading carries
+`_scoped_unread`, the backoff note
 (`HTTPError: HTTP Error 429: backing off until <time>`), in `usage.claude` and in
 that account's `claude_accounts` entry; in the table the account's name carries
 `per-model caps not read: <reason>` in its parentheses, after any cached-age
