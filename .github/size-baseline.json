@@ -4,8 +4,8 @@
   },
   "schema_version": 1,
   "baseline": {
-    "tests/test_refresh_coordination.py": 760,
-    "tests/test_usage_query_behavior.py": 564,
-    "usage_query_lib/query.py": 2456
+    "tests/test_refresh_coordination.py": 740,
+    "tests/test_usage_query_behavior.py": 562,
+    "usage_query_lib/query.py": 2431
   }
 }
