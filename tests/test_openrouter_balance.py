@@ -29,8 +29,7 @@ def setup(tmp, source=None):
 
 def run(mod, *flags):
     out, err = io.StringIO(), io.StringIO()
-    with mock.patch.object(mod, "query_claude", return_value={}), \
-            redirect_stdout(out), redirect_stderr(err):
+    with mock.patch.object(mod, "query_claude", return_value={}), redirect_stdout(out), redirect_stderr(err):
         rc = mod.main(["--claude", *flags])
     return rc, out.getvalue(), err.getvalue()
 
@@ -101,9 +100,7 @@ def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
 
 
 def test_invalid_json_or_balance_is_an_error(tmp):
-    for name, source in (("invalid", "print('not json')\n"),
-                         ("missing", "print('{}')\n"),
-                         ("wrong", "print('{\"balance\":\"invalid\"}')\n")):
+    for name, source in (("invalid", "print('not json')\n"), ("missing", "print('{}')\n"), ("wrong", "print('{\"balance\":\"invalid\"}')\n")):
         (home := Path(tmp) / name).mkdir()
         with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
             mod, _ = setup(str(home), source)
