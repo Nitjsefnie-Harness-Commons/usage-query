@@ -9,25 +9,18 @@ name: tag
 # never ships.
 #
 # So this composes with it rather than replacing it: it watches the one file
-# that carries the version, pushes the tag, and then STARTS release.yml by
-# hand. That last part is not belt-and-braces: a `v*` tag pushed with the
-# built-in GITHUB_TOKEN does not trigger release.yml at all. GitHub suppresses
-# workflow runs from token-authored events so a workflow cannot loop on its
-# own pushes, and `workflow_dispatch` is one of the two documented exceptions
-# to that rule -- which is why the last step below dispatches rather than
-# relying on the push.
+# that carries the version, creates the tag, and then STARTS release.yml by
+# hand. A `v*` tag created with the built-in GITHUB_TOKEN does not trigger
+# release.yml at all: GitHub suppresses workflow runs from token-authored
+# events, and `workflow_dispatch` is one of the two documented exceptions.
+# Without the dispatch the tag lands, no release is cut, and nothing goes red.
 #
-# Without it the failure is silent and total: the tag lands, the version looks
-# shipped, no release is ever cut, and nothing goes red.
+# It waits for the other gates first. A tag outlives a mistake — a release
+# someone has pulled cannot be unpublished — and release.yml's own suites
+# would NOT catch a lint or type regression.
 #
-# release.yml re-runs the suites itself before publishing anything, so the
-# publish path keeps its own safety net regardless of what happened here.
-#
-# It still waits for the other gates first. A tag is the one artefact that
-# outlives a mistake — a branch can be force-pushed, but a release someone
-# has pulled cannot be unpublished — so tagging a red commit is worth
-# preventing even though release.yml would catch a failing suite later. It
-# would NOT catch a lint or type regression, which never reach that job.
+# Two jobs: `version` runs repository code with read-only permissions;
+# `tag` holds the write token and runs none, only API calls.
 
 on:
   push:
@@ -47,40 +40,51 @@ permissions:
   contents: read
 
 concurrency:
-  # NOT cancel-in-progress: a superseded test run teaches you nothing and is
-  # worth cancelling; a superseded tag run may be midway through creating a
-  # tag.
+  # NOT cancel-in-progress: a superseded tag run may be midway through
+  # creating a tag.
   group: tag
   cancel-in-progress: false
 
 jobs:
-  tag:
+  version:
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     permissions:
-      # Creating the tag. release.yml holds its own write permission for the
-      # release itself.
-      contents: write
+      contents: read
       # Reading the other workflows' results for this SHA.
       checks: read
-      # Dispatching release.yml. See the last step for why the tag push
-      # cannot do that on its own.
-      actions: write
+
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.commit.outputs.sha }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha || github.sha }}
-          # This job DOES push (the tag), so it keeps the token.
-          persist-credentials: true
+          persist-credentials: false
+
+      - name: Refuse a commit not on main
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        # A dispatch can name any commit, or run from another branch.
+        run: |
+          sha="$(git rev-parse HEAD)"
+          status="$(gh api "repos/$REPO/compare/main...$sha" --jq .status)" || status=error
+          if [ "$status" != behind ] && [ "$status" != identical ]; then
+            echo "Refusing to tag $sha: it is not on main (compare: $status)" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "$sha is on main"
 
       - name: Read and validate the version
         id: version
-        # Read from the installed attribute rather than grepped out of the
-        # file: pyproject.toml resolves the distribution version from this
-        # same attribute, so reading it the same way is the only way to be
-        # sure the tag and the wheel agree.
+        # Read from the installed attribute, not grepped out of the file:
+        # pyproject.toml resolves the wheel's version from this attribute.
         run: |
           version="$(python3 -c 'import usage_query_lib; print(usage_query_lib.__version__)')"
           if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([._a-z0-9-]*)$'; then
@@ -95,9 +99,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
           REPO: ${{ github.repository }}
-        # An existing tag means either a mistaken edit or a rerun after a
-        # partial failure. Both want a human, and both are silent if this
-        # step is a no-op instead of an error.
+        # An existing tag means a mistaken edit or a rerun after a partial
+        # failure. Both want a human, so this is an error, not a no-op.
         run: |
           if gh api -H "Cache-Control: no-cache" \
                "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
@@ -111,21 +114,22 @@ jobs:
       - name: Wait for the other gates on this commit
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ inputs.sha || github.sha }}
+          SHA: ${{ steps.commit.outputs.sha }}
           REPO: ${{ github.repository }}
+          SELF: ${{ github.job }}
         # Three details that are each a way this can be wrong:
-        #   - it excludes ITSELF, or it would wait on a job waiting on it;
+        #   - it excludes its own job by exact name, or it would wait on
+        #     itself; `tag` has no check run until this job ends;
         #   - it requires the `aggregate` check to exist, so it cannot tag
         #     before ci gate has scheduled the legs `aggregate` waits on;
-        #   - `cancelled` counts as failure. A cancelled run means a newer
-        #     push superseded this SHA, which is not a commit to release.
+        #   - `cancelled` counts as failure: a newer push superseded it.
         run: |
           deadline=$(( SECONDS + 45 * 60 ))
           while [ "$SECONDS" -lt "$deadline" ]; do
             runs="$(gh api --paginate \
               -H "Cache-Control: no-cache" \
               "repos/$REPO/commits/$SHA/check-runs" \
-              --jq '.check_runs[] | select(.name | startswith("tag") | not)
+              --jq '.check_runs[] | select(.name != env.SELF)
                     | "\(.status)\t\(.conclusion)\t\(.name)"')"
 
             if [ -z "$runs" ]; then
@@ -163,18 +167,37 @@ jobs:
           echo "Timed out after 45 minutes waiting for checks on $SHA" >&2
           exit 1
 
-      - name: Create and push the tag
+  tag:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      # Creating the tag. release.yml holds its own write permission for the
+      # release itself.
+      contents: write
+      # Dispatching release.yml.
+      actions: write
+
+    steps:
+      - name: Create the tag
         env:
-          TAG: ${{ steps.version.outputs.tag }}
-          SHA: ${{ inputs.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          SHA: ${{ needs.version.outputs.sha }}
+          REPO: ${{ github.repository }}
         # An annotated tag, not lightweight: it records who created it and
-        # when, which a lightweight tag does not.
+        # when. The API makes the tag object, then the ref that names it.
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "$TAG" "$SHA"
-          git push origin "$TAG"
-          echo "Pushed $TAG at $SHA."
+          tag_sha="$(gh api "repos/$REPO/git/tags" \
+            -f tag="$TAG" -f message="$TAG" -f object="$SHA" -f type=commit \
+            -f 'tagger[name]=github-actions[bot]' \
+            -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' \
+            -f "tagger[date]=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --jq .sha)"
+          gh api "repos/$REPO/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$tag_sha" >/dev/null
+          echo "Created $TAG at $SHA."
           {
             echo "### Tagged \`$TAG\`"
             echo
@@ -185,14 +208,12 @@ jobs:
       - name: Start the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.version.outputs.tag }}
           REPO: ${{ github.repository }}
-        # release.yml also triggers on `push: tags: v*`, and that trigger
-        # is what fires for a tag a HUMAN pushes. It does not fire for the
-        # tag the step above just pushed, because that push was
-        # authenticated with GITHUB_TOKEN. Dispatching is the documented
-        # way through; a second run refuses to replace the release's
-        # assets unless dispatched with `replace`.
+        # release.yml's `push: tags: v*` trigger fires for a tag a HUMAN
+        # pushes, not for one created with GITHUB_TOKEN. Dispatching is the
+        # documented way through; a second run refuses to replace the
+        # release's assets unless dispatched with `replace`.
         run: |
           gh workflow run release.yml --repo "$REPO" --ref "$TAG"
           echo "Dispatched release.yml against $TAG."
