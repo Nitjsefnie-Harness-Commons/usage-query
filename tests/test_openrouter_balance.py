@@ -3,18 +3,19 @@ import io
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout, suppress
 from pathlib import Path
 from unittest import mock
 
 import _util
 
 BALANCE = {"total_credits": 170.0, "total_usage": 166.6, "balance": 3.36}
-SPAWNER = ("import os, subprocess, sys, time\n"  # hangs; its child ignores SIGTERM, marks `started`, then `survived` 4 s later unless killed
-           "subprocess.Popen([sys.executable, '-c', \"import signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); open(sys.argv[1] + '/started', 'w').close(); time.sleep(4); open(sys.argv[1] + '/survived', 'w').close()\", os.path.dirname(os.path.abspath(__file__))])\n"
+SPAWNER = ("import os, subprocess, sys, time\n"  # hangs; its child ignores SIGTERM and writes its pid to `started`
+           "subprocess.Popen([sys.executable, '-c', \"import os, signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); open(sys.argv[1] + '/started', 'w').write(str(os.getpid())); time.sleep(60)\", os.path.dirname(os.path.abspath(__file__))])\n"
            "time.sleep(60)\n")
 
 
@@ -63,29 +64,53 @@ def test_present_failing_script_records_one_error(tmp):
     assert run(mod, "--quiet") == (1, "", "")
 
 
-def assert_child_stopped(helper):
-    assert (helper.parent / "started").exists(), "the helper's child never started"
-    time.sleep(5)
-    assert not (helper.parent / "survived").exists(), "the helper's child outlived it"
-
-
-def signal_once_started(helper, sig):
+def wait_for_start(helper):
     deadline = time.monotonic() + 30
-    while not (helper.parent / "started").exists() and time.monotonic() < deadline:
+    while time.monotonic() < deadline:
+        with suppress(OSError, ValueError):
+            return int((helper.parent / "started").read_text())
         time.sleep(0.05)
-    os.kill(os.getpid(), sig)  # also after the deadline, so a child that never started ends the run and assert_child_stopped says so
+    return None
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"  # a zombie no ancestor reaped is dead
+    except ProcessLookupError:
+        return False
+    except OSError:  # no /proc here
+        return True
+
+
+def assert_child_stopped(helper):
+    assert (pid := wait_for_start(helper)), "the helper's child never started"
+    deadline = time.monotonic() + 30
+    while alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not alive(pid), "the helper's child outlived it"
 
 
 def test_timeout_stops_the_helper_and_its_children_and_keeps_usage(tmp):
     mod, helper = setup(tmp, SPAWNER)
-    with mock.patch.object(mod, "TIMEOUT", 2):
+    real = subprocess.Popen.communicate
+
+    def communicate(proc, **kwargs):  # the timeout clock starts only once the child runs
+        wait_for_start(helper)
+        return real(proc, **kwargs)
+    with mock.patch.object(mod, "TIMEOUT", 2), mock.patch.object(subprocess.Popen, "communicate", communicate):
         start = time.monotonic()
         rc, raw, _ = run(mod, "--json")
     got, elapsed = json.loads(raw), time.monotonic() - start
-    assert rc == 1 and got["usage"] == {"claude": {}} and "openrouter" not in got and elapsed < 30, (elapsed, raw)
+    assert rc == 1 and got["usage"] == {"claude": {}} and "openrouter" not in got and elapsed < 55, (elapsed, raw)
     assert set(got["errors"]) == {"openrouter"} and "TimeoutExpired" in got["errors"]["openrouter"]
     if os.name == "posix":  # Windows has no process group to kill; there only the helper is stopped
         assert_child_stopped(helper)
+
+
+def signal_once_started(helper, sig):
+    wait_for_start(helper)
+    os.kill(os.getpid(), sig)  # also when the child never started, so the run ends and assert_child_stopped says so
 
 
 def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
@@ -94,8 +119,7 @@ def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
     mod, helper = setup(tmp, SPAWNER)
     mod.TIMEOUT = 60  # beyond signal_once_started's deadline, so a slow start is never mistaken for the helper timing out
     for sig, raised in ((signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, SystemExit), (signal.SIGHUP, SystemExit)):
-        for marker in ("started", "survived"):
-            (helper.parent / marker).unlink(missing_ok=True)
+        (helper.parent / "started").unlink(missing_ok=True)
         threading.Thread(target=signal_once_started, args=(helper, sig)).start()
         try:
             run(mod)
