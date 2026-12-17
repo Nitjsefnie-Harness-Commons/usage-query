@@ -33,21 +33,37 @@ unknown or conflicting flag (argparse's usage error), otherwise 1 whenever
 `errors` is non-empty, else 0.
 
 A reading under `usage` served from an old cache carries `_stale_age`, the
-cache's age in seconds, and, when this run tried to refresh it and failed,
-`_stale_error`, that failure as `<ExceptionType>: <message>`; every provider
-does this for a failed usage request. A failed Kimi token refresh, or a Claude
-one outside a 429 backoff, serves the cache this way only when its request
+cache's age in seconds, and `_stale_error` when this run could not refresh it:
+the failure of the request it sent, as `<ExceptionType>: <message>`, or, while
+a 429 backoff holds (next paragraph), the backoff's note
+`HTTPError: HTTP Error 429: backing off until <time>`. Every provider serves its
+cache this way for a failed usage request. Outside its 429 backoff, a failed
+Kimi or Claude token refresh serves the cache this way only when its request
 never reached the token endpoint: name resolution failed, the connection was
 refused, the network or host was unreachable or down, or the request deadline
 passed before the request was handed over. Every other refresh failure (an HTTP
-error such as Kimi's `invalid_grant`, a timeout or other failure once the
-request was sent, a missing refresh token) is reported under `errors` even with
-a cache, so a refresh token that may have been spent stays visible. The table
-marks such an account `(cached Ns)` or
+error such as Kimi's `invalid_grant` or a 429, a timeout or other failure once
+the request was sent, a missing refresh token) is reported under `errors` even
+with a cache, so a refresh token that may have been spent stays visible. The
+table marks such an account `(cached Ns)` or
 `(cached Ns; refresh failed: <error>)`. Outside a 429 backoff, Claude serves
 its cache with `_stale_age` alone when a pending swap, or Claude Code's
 refresh lock or the accounts lock still held at its wait, stopped the query
 before any request (both below).
+
+A 429 from a provider's usage endpoint records a backoff in that provider's
+usage cache file: 300 seconds for the first 429 since the last successful usage
+read, doubling with each further one up to 3600 seconds, or the response's
+`Retry-After` seconds when longer (still capped at 3600). Until it expires,
+Kimi, Codex and z.ai send no request for that reading, not even a Kimi or Codex
+token refresh, so no request lies behind the `_stale_error` note they serve
+with the cache; with nothing cached the provider is reported under `errors` as
+`RuntimeError: HTTPError: HTTP Error 429: backing off until <time>` and the
+command exits 1. z.ai's weekly-reset list keeps its own backoff in its own
+cache file. A 429 from a token endpoint records no backoff. The backoff expires
+on its own schedule, and the next successful usage read clears it. Claude
+records the same backoff but meanwhile reads its windows from inference
+requests (below).
 
 Claude reads the live account from `~/.claude/.credentials.json` as usual.
 When `~/.claude/accounts/live` names an installed `*.json` stash in that
