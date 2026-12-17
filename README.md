@@ -123,8 +123,11 @@ at once, also when both find it stale or one was stopped past its stale age.
 The OS lock's wait counts toward the same deadline. Release removes the
 accounts lock file only while it still carries the owner nonce this run wrote,
 and a lock directory only while it is the one this run created; a lock already
-gone is no error. The switcher and Claude Code take no such OS lock, so after a
-reclaim by age one of them can still hold a lock alongside a usage-query run. A
+gone is no error. A lock this run made but could not finish taking (its owner
+nonce could not be written, or one of Claude Code's directories was gone before
+the hold began) is removed at once instead of being left for the reclaim. The
+switcher and Claude Code take no such OS lock, so after a reclaim by age one of
+them can still hold a lock alongside a usage-query run. A
 timeout on Claude Code's refresh lock or on
 the accounts lock (and only those) stops the query before a refresh grant and
 serves the last cached reading, labelled stale. A storage-write-lock timeout

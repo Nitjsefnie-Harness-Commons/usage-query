@@ -100,8 +100,13 @@ def _identity(path):
 @contextmanager
 def held_dirs(*paths):
     """On exit remove each lock directory only while it is still the one made."""
-    made = [(path, _identity(path)) for path in paths]
+    made = []
     try:
+        for path in paths:
+            with suppress(OSError):
+                made.append((path, _identity(path)))
+        if len(made) < len(paths):
+            raise FileNotFoundError(f"a lock directory among {paths} was gone before it was held")
         with heartbeat(*paths):
             yield
     finally:
@@ -133,8 +138,13 @@ def exclusive_lock(path, what, wait=30):
         else:
             raise LockTimeout(f"{what} lock was not acquired within {wait} s")
         owner = f"{os.getpid()} {time.time()} {secrets.token_hex(8)}\n"
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(owner)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(owner)
+        except BaseException:
+            with suppress(OSError):
+                os.remove(path)
+            raise
         try:
             yield
         finally:
