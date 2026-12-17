@@ -15,9 +15,8 @@ name: tag
 # events, and `workflow_dispatch` is one of the two documented exceptions.
 # Without the dispatch the tag lands, no release is cut, and nothing goes red.
 #
-# It waits for the other gates first. A tag outlives a mistake — a release
-# someone has pulled cannot be unpublished — and release.yml's own suites
-# would NOT catch a lint or type regression.
+# It waits for the other gates first: a `v*` tag cannot be deleted or moved
+# (tag ruleset), so a tag made at a bad commit stays.
 #
 # Two jobs: `version` runs repository code with read-only permissions;
 # `tag` holds the write token and runs none, only API calls.
