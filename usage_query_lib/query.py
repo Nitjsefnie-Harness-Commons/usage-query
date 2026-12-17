@@ -145,7 +145,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta, timezone
-from . import cache_store, claude_probe, claude_state, http_request, terminal_text, zai_schedule
+from . import cache_store, claude_probe, claude_state, http_request, locks, terminal_text, zai_schedule
 
 __version__ = "1.12.0"
 
@@ -483,10 +483,6 @@ def _claude_cache_account(cred_path):
     return [_claude_account_name(cred_path), uuid]
 
 
-# Seconds between mtime touches of a lock held across a network call, well
-# inside every stale-reclaim age below (30 s, 60 s), so no contender reclaims a
-# live holder. Claude Code touches its own refresh lock at the same interval.
-LOCK_HEARTBEAT = 5
 # Claude Code's cross-process refresh lock, taken the way its bundled
 # proper-lockfile takes it (read from the 2.1.316 binary): mkdir of
 # `.oauth_refresh.lock` in its config directory, then of the legacy
@@ -507,46 +503,6 @@ CLAUDE_STORAGE_LOCK_WAIT = 30
 CLAUDE_STORAGE_LOCK_STALE = 15
 
 
-class _LockTimeout(TimeoutError):
-    """A lock still held by someone else at its deadline: nothing was spent."""
-
-
-@contextmanager
-def _lock_heartbeat(*paths):
-    """Keep the mtime of each held lock path fresh until the block exits."""
-    stop = threading.Event()
-
-    def beat():
-        while not stop.wait(LOCK_HEARTBEAT):
-            for path in paths:
-                with suppress(OSError):
-                    os.utime(path)
-
-    thread = threading.Thread(target=beat, daemon=True)
-    thread.start()
-    try:
-        yield
-    finally:
-        stop.set()
-        thread.join()
-
-
-def _mkdir_lock(path, stale=CLAUDE_CODE_LOCK_STALE):
-    """Create a lock directory, reclaiming a stale one once; False while held."""
-    with suppress(FileExistsError):
-        os.mkdir(path)
-        return True
-    with suppress(FileNotFoundError):
-        if time.time() - os.stat(path).st_mtime <= stale:
-            return False
-        os.rmdir(path)
-    try:
-        os.mkdir(path)
-        return True
-    except FileExistsError:
-        return False
-
-
 @contextmanager
 def _claude_code_refresh_lock():
     """Hold Claude Code's own refresh lock (see CLAUDE_CODE_LOCK_STALE)."""
@@ -554,28 +510,23 @@ def _claude_code_refresh_lock():
     current = os.path.join(config, ".oauth_refresh.lock")
     legacy = os.path.realpath(config) + ".lock"
     deadline = time.monotonic() + CLAUDE_CODE_LOCK_WAIT
-    while True:
-        if _mkdir_lock(current):
-            try:
-                legacy_held = _mkdir_lock(legacy)
-            except OSError:
-                legacy_held = None  # Claude Code proceeds without it as well
-            if legacy_held is not False:
-                break
-            os.rmdir(current)
-        if time.monotonic() >= deadline:
-            raise _LockTimeout(
-                f"Claude Code's refresh lock ({current}) was not acquired within "
-                f"{CLAUDE_CODE_LOCK_WAIT} s: another process is refreshing the live token")
-        time.sleep(0.1)
-    held = [current] + ([legacy] if legacy_held else [])
-    try:
-        with _lock_heartbeat(*held):
+    with locks.own_lock(current, "Claude Code's refresh", CLAUDE_CODE_LOCK_WAIT):
+        while True:
+            if locks.mkdir_lock(current, CLAUDE_CODE_LOCK_STALE):
+                try:
+                    legacy_held = locks.mkdir_lock(legacy, CLAUDE_CODE_LOCK_STALE)
+                except OSError:
+                    legacy_held = None  # Claude Code proceeds without it as well
+                if legacy_held is not False:
+                    break
+                os.rmdir(current)
+            if time.monotonic() >= deadline:
+                raise locks.LockTimeout(
+                    f"Claude Code's refresh lock ({current}) was not acquired within "
+                    f"{CLAUDE_CODE_LOCK_WAIT} s: another process is refreshing the live token")
+            time.sleep(0.1)
+        with locks.held_dirs(current, *([legacy] if legacy_held else [])):
             yield
-    finally:
-        for path in reversed(held):
-            with suppress(FileNotFoundError):
-                os.rmdir(path)
 
 
 @contextmanager
@@ -583,52 +534,21 @@ def _claude_storage_write_lock():
     """Hold Claude Code's credential-storage write lock (CLAUDE_STORAGE_LOCK_STALE)."""
     path = os.path.join(os.path.dirname(CLAUDE_CRED), ".storage-write.lock")
     deadline = time.monotonic() + CLAUDE_STORAGE_LOCK_WAIT
-    while not _mkdir_lock(path, CLAUDE_STORAGE_LOCK_STALE):
-        if time.monotonic() >= deadline:
-            raise _LockTimeout(
-                f"Claude Code's credential write lock ({path}) was not acquired "
-                f"within {CLAUDE_STORAGE_LOCK_WAIT} s")
-        time.sleep(0.1)
-    try:
-        with _lock_heartbeat(path):
+    with locks.own_lock(path, "Claude Code's credential write", CLAUDE_STORAGE_LOCK_WAIT):
+        while not locks.mkdir_lock(path, CLAUDE_STORAGE_LOCK_STALE):
+            if time.monotonic() >= deadline:
+                raise locks.LockTimeout(
+                    f"Claude Code's credential write lock ({path}) was not acquired "
+                    f"within {CLAUDE_STORAGE_LOCK_WAIT} s")
+            time.sleep(0.1)
+        with locks.held_dirs(path):
             yield
-    finally:
-        with suppress(FileNotFoundError):
-            os.rmdir(path)
 
 
 def _claude_accounts_lock(directory):
     """Take the shared accounts lock, reclaiming a stale file once."""
-    return _exclusive_lock(os.path.join(directory, ".lock"), "Claude accounts",
-                           CLAUDE_CODE_LOCK_WAIT)
-
-
-@contextmanager
-def _exclusive_lock(path, what, wait=30):
-    """Take an O_EXCL lock file within `wait` s, reclaiming one older than 30 s once."""
-    deadline = time.monotonic() + wait
-    removed_stale = False
-    while time.monotonic() < deadline:
-        try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            break
-        except FileExistsError:
-            try:
-                if not removed_stale and time.time() - os.stat(path).st_mtime > 30:
-                    os.remove(path)
-                    removed_stale = True
-                    continue
-            except FileNotFoundError:
-                continue
-            time.sleep(min(0.1, max(0, deadline - time.monotonic())))
-    else:
-        raise _LockTimeout(f"{what} lock was not acquired within {wait} s")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(f"{os.getpid()} {time.time()}\n")
-        yield
-    finally:
-        os.remove(path)
+    return locks.exclusive_lock(os.path.join(directory, ".lock"), "Claude accounts",
+                                CLAUDE_CODE_LOCK_WAIT)
 
 
 class _ClaudeSwapPending(RuntimeError):
@@ -692,7 +612,7 @@ def _write_live_claude_cred(full, sent):
     try:
         with _claude_storage_write_lock():
             return write(), None
-    except _LockTimeout as late:
+    except locks.LockTimeout as late:
         # The token is already spent: losing the rotated pair would log every
         # session out, so it is written without the lock and reported.
         return write(), late
@@ -797,7 +717,7 @@ def _claude_refresh_live(cred_path, errors):
             full, account_name, source = _claude_credential_snapshot(cred_path)
             return (_claude_fresh_access(full)
                     or _claude_refresh_grant(full, cred_path, account_name, source, errors))
-        with _claude_accounts_lock(directory), _lock_heartbeat(os.path.join(directory, ".lock")):
+        with _claude_accounts_lock(directory), locks.heartbeat(os.path.join(directory, ".lock")):
             full, account_name, source = _claude_snapshot_locked(directory, cred_path)
             return (_claude_fresh_access(full)
                     or _claude_refresh_grant(full, cred_path, account_name, source, errors))
@@ -808,7 +728,7 @@ def _claude_refresh_stash(cred_path, errors):
     persist, so a contender that waited re-reads the rotated pair instead of
     spending the consumed refresh token. None when the pair is now live."""
     directory = os.path.join(os.path.dirname(CLAUDE_CRED), "accounts")
-    with _claude_accounts_lock(directory), _lock_heartbeat(os.path.join(directory, ".lock")):
+    with _claude_accounts_lock(directory), locks.heartbeat(os.path.join(directory, ".lock")):
         full, account_name, source = _claude_snapshot_locked(directory, cred_path)
         access = _claude_fresh_access(full)
         if access:
@@ -919,7 +839,7 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
     if data is None:
         try:
             token = same(_claude_access_token(cred_path, errors))
-        except (_ClaudeSwapPending, _LockTimeout):
+        except (_ClaudeSwapPending, locks.LockTimeout):
             # A pending swap, or Claude Code's refresh lock or the accounts
             # lock still held at its deadline: no refresh this run, serve the cache.
             if stale is None:
@@ -1142,8 +1062,7 @@ def _kimi_access_token():
         return access
     # usage-query's own contenders serialize here and re-read, so a loser
     # reuses the winner's rotated pair instead of spending the consumed one.
-    lock = KIMI_CRED + ".usage-query.lock"
-    with _exclusive_lock(lock, "Kimi refresh"), _lock_heartbeat(lock):
+    with locks.own_lock(KIMI_CRED, "Kimi refresh"):
         cred, access = read()
         return access or _kimi_refresh(cred)
 
@@ -1809,8 +1728,7 @@ def _codex_refresh(full):
     access token. usage-query's own contenders serialize on a lock beside
     auth.json and re-read it: an access token another one rotated in since
     `full` was read is used instead of spending the consumed refresh token."""
-    lock = CODEX_AUTH + ".usage-query.lock"
-    with _exclusive_lock(lock, "Codex refresh"), _lock_heartbeat(lock):
+    with locks.own_lock(CODEX_AUTH, "Codex refresh"):
         sent = (full.get("tokens") or {}).get("access_token")
         full = _codex_auth()
         access = (full.get("tokens") or {}).get("access_token")

@@ -21,7 +21,7 @@ def seed_cache(path, pct, age=1000):
 
 
 def home_files(home):
-    return {str(path.relative_to(home)): path.read_bytes() for path in Path(home).rglob("*") if path.is_file()}
+    return {str(path.relative_to(home)): path.read_bytes() for path in Path(home).rglob("*") if path.is_file() and path.suffix != ".oslock"}
 
 
 def beta_setup(tmp):

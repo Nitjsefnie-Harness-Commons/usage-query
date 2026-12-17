@@ -103,7 +103,7 @@ def test_live_stays_live_persists_under_lock_to_live_file(tmp):
             if Path(dst) == Path(mod.CLAUDE_CRED):
                 lock = accounts / ".lock"
                 assert lock.exists(), "live write was not locked"
-                pid, epoch = lock.read_text(encoding="utf-8").split()
+                pid, epoch, _ = lock.read_text(encoding="utf-8").split()
                 assert int(pid) == os.getpid() and abs(float(epoch) - time.time()) < 5
                 assert Path(src).parent == Path(dst).parent
                 replacements.append(Path(dst))

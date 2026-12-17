@@ -267,12 +267,12 @@ def test_json_writer_leaves_stdout_empty_on_a_non_finite_value(tmp):
 
 
 def test_claude_lock_timeout_and_pending_swap_fallbacks_carry_no_error(tmp):
-    for name, exc_name in (("lock", "_LockTimeout"), ("swap", "_ClaudeSwapPending")):
+    for name, exc_name in (("lock", "LockTimeout"), ("swap", "_ClaudeSwapPending")):
         home = os.path.join(tmp, name)
         os.makedirs(home)
         with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), ExitStack() as stack:
             rig = _Rig(_load(), home, "claude", stack)
-            stack.enter_context(mock.patch.object(rig.mod, "_claude_access_token", side_effect=getattr(rig.mod, exc_name)("held")))
+            stack.enter_context(mock.patch.object(rig.mod, "_claude_access_token", side_effect=getattr(rig.mod.locks if name == "lock" else rig.mod, exc_name)("held")))
             rig.seed()
             rc, entry, errors, err = rig.entry()
             assert rc == 0 and errors == {} and err == "", (name, rc, errors)

@@ -110,7 +110,7 @@ def test_kimi_contenders_spend_the_refresh_token_once(tmp):
     assert endpoint.sent == ["refresh-old"], endpoint.sent
     with open(mod.KIMI_CRED, encoding="utf-8") as f:
         assert json.load(f)["refresh_token"] == "refresh-new"
-    assert os.listdir(tmp) == ["kimi-code.json"], "lock or temp file left behind"
+    assert sorted(os.listdir(tmp)) == ["kimi-code.json", "kimi-code.json.usage-query.oslock"], "temp file left behind"
 
 
 def test_codex_contenders_spend_the_refresh_token_once(tmp):
@@ -133,7 +133,7 @@ def test_codex_contenders_spend_the_refresh_token_once(tmp):
     assert set(used) == {f"Bearer {rotated}"}, used
     with open(mod.CODEX_AUTH, encoding="utf-8") as f:
         assert json.load(f)["tokens"]["refresh_token"] == "refresh-token-new"
-    assert os.listdir(tmp) == ["auth.json"], "lock or temp file left behind"
+    assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"], "temp file left behind"
 
 
 def claude_endpoint(check=None):
@@ -184,27 +184,9 @@ def aged_then_touched(*locks):
     return False
 
 
-def test_a_kimi_refresh_lock_keeps_its_mtime_fresh_across_the_request(tmp):
-    mod = _util.load(USAGE_QUERY, "usage_query_kimi_heartbeat")
-    mod.KIMI_CRED = os.path.join(tmp, "kimi-code.json")
-    mod.LOCK_HEARTBEAT = 0.01
-    lock = mod.KIMI_CRED + ".usage-query.lock"
-    _write_kimi_cred(mod.KIMI_CRED, {"access_token": "a", "refresh_token": "r", "expires_at": time.time() - 60})
-
-    def slow_endpoint(req, timeout=None):
-        assert aged_then_touched(lock), "held lock aged toward reclaim"
-        return _FakeResponse({"access_token": "a2", "refresh_token": "r2", "expires_in": 900})
-
-    with mock.patch(_util.URLOPEN, side_effect=slow_endpoint), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
-        assert mod._kimi_access_token() == "a2"
-    assert not os.path.exists(lock)
-
-
 def test_a_claude_stash_refresh_lock_keeps_its_mtime_fresh_across_the_request(tmp):
     with setup(tmp) as (mod, accounts, _):
         install(accounts, beta_stale=True)
-        mod.LOCK_HEARTBEAT = 0.01
-
         endpoint = claude_endpoint()
         endpoint.contended.set()  # one caller: nothing to wait for
 
@@ -212,7 +194,7 @@ def test_a_claude_stash_refresh_lock_keeps_its_mtime_fresh_across_the_request(tm
             assert aged_then_touched(accounts / ".lock"), "held accounts lock aged toward reclaim"
             return endpoint(req)
 
-        with mock.patch(_util.URLOPEN, side_effect=slow_endpoint):
+        with mock.patch(_util.URLOPEN, side_effect=slow_endpoint), mock.patch.object(mod.locks, "LOCK_HEARTBEAT", 0.01):
             assert mod._claude_access_token(str(accounts / "beta.json"), {}) == "beta-new"
         assert not (accounts / ".lock").exists()
 
@@ -390,14 +372,13 @@ def test_claude_codes_lock_keeps_its_mtime_fresh_across_the_request(tmp):
     with setup(tmp, {"new-access": 25}, LIVE_REFRESH) as (mod, accounts, http):
         install(accounts)
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
-        mod.LOCK_HEARTBEAT = 0.01
         locks = claude_code_locks(mod)
 
         def renewed():
             assert aged_then_touched(*locks), "Claude Code's lock aged toward its 60 s reclaim"
             assert aged_then_touched(accounts / ".lock"), "the accounts lock aged toward its 30 s reclaim"
 
-        with posting(http, renewed):
+        with posting(http, renewed), mock.patch.object(mod.locks, "LOCK_HEARTBEAT", 0.01):
             assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
 
 

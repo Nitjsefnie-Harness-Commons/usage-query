@@ -107,7 +107,17 @@ is, and the rotated pair is saved to the posting account's stash instead, or
 takes a brief lock to read the account name and credentials together before
 HTTP. Accounts-lock acquisition retries for up to 2 seconds and reclaims a lock
 whose modification time is older than 30 seconds; a held lock's modification
-time is touched every 5 seconds. A timeout on Claude Code's refresh lock or on
+time is touched every 5 seconds. usage-query's own runs take each of these
+shared locks one at a time: first an OS lock (`flock`, or `msvcrt.locking` on
+Windows) on a private `<lock>.usage-query.oslock` file beside it, held for the
+whole hold and dropped by the kernel when the run ends, so no two runs hold it
+at once, also when both find it stale or one was stopped past its stale age.
+The OS lock's wait counts toward the same deadline. Release removes the
+accounts lock file only while it still carries the owner nonce this run wrote,
+and a lock directory only while it is the one this run created; a lock already
+gone is no error. The switcher and Claude Code take no such OS lock, so after a
+reclaim by age one of them can still hold a lock alongside a usage-query run. A
+timeout on Claude Code's refresh lock or on
 the accounts lock (and only those) stops the query before a refresh grant and
 serves the last cached reading, labelled stale. A storage-write-lock timeout
 comes after the grant, so the rotated pair is still written, without that lock
@@ -266,7 +276,13 @@ exactly as before.
 The importable implementation is `usage_query_lib.query`. It uses only the
 Python standard library and reads the provider credential files used by the
 official clients. Stale Claude, Kimi **and Codex** OAuth tokens are refreshed
-and their rotated credentials are atomically written back.
+and their rotated credentials are atomically written back. A Kimi or Codex
+refresh holds an OS lock on `kimi-code.json.usage-query.oslock` or
+`auth.json.usage-query.oslock` beside the credential file across re-reading it,
+the token request and the write, waiting up to 30 seconds; a run that waited
+re-reads the rotated pair instead of spending the consumed refresh token. The
+kernel drops the lock when its holder ends, so it never goes stale and the file
+stays in place.
 
 Codex is read from `$CODEX_HOME/auth.json` and the ChatGPT backend directly, and
 deliberately **without starting `codex app-server`**: booting the CLI to answer
