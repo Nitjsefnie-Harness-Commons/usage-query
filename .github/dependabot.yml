@@ -1,9 +1,6 @@
-# Dependabot bumps the pins it manages here (the two ecosystems below);
-# not every dependency CI uses is pinned (see the workflows). Pins keep a
-# tool release from turning CI red on an unchanged commit, but go stale
-# silently, and a stale pin is how a fixed CVE stays exploitable.
-# Dependabot is the counterpart to audit.yml, which detects that but
-# cannot fix it.
+# Dependabot bumps the pins it manages here (the two ecosystems below).
+# Pins keep a tool release from turning CI red on an unchanged commit,
+# but go stale silently; audit.yml detects that, Dependabot fixes it.
 #
 # Dependabot PRs get the same `pull_request` checks as any other PR.
 #
@@ -11,8 +8,10 @@
 
 version: 2
 updates:
-  # requirements-{dev,test,pip-audit}.txt: lint/types, coverage, audit.
-  # No runtime entry: the package is stdlib-only on purpose.
+  # Every CI Python tool is pinned in a root requirements-*.txt; dev,
+  # build and zizmor carry hashes, test and pip-audit do not. actionlint
+  # is a checksum-pinned binary bumped by hand. No runtime entry: the
+  # package is stdlib-only on purpose.
   - package-ecosystem: pip
     directory: "/"
     schedule:
