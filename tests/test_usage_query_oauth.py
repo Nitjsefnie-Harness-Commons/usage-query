@@ -276,16 +276,17 @@ def test_codex_failed_refresh_reports_and_leaves_the_credential_alone(tmp):
     mod = _util.load(USAGE_QUERY, "usage_query_codex_refresh_fail")
     auth = os.path.join(tmp, "auth.json")
     original = _write_codex_auth(auth, -60)
-    mod.CODEX_AUTH = auth
-    body = io.BytesIO(b'{"error": {"code": "refresh_token_expired"}}')
-    with mock.patch(_util.URLOPEN, side_effect=urllib.error.HTTPError(mod.CODEX_OAUTH_TOKEN_URL, 400, "Bad Request", {}, body)), mock.patch.object(mod, "_get_retry") as fetch:
-        try:
-            mod._codex_rate_limits()
-        except RuntimeError as exc:
-            assert "HTTP 400" in str(exc) and "codex login" in str(exc)
-        else:
-            raise AssertionError("a dead refresh token produced a result")
-    fetch.assert_not_called()
+    mod.CODEX_AUTH, mod.CODEX_CACHE = auth, os.path.join(tmp, "codex.cache")
+    for code in (400, 429):  # a token-endpoint 429 writes no backoff: no cache file appears
+        body = io.BytesIO(b'{"error": {"code": "refresh_token_expired"}}')
+        with mock.patch(_util.URLOPEN, side_effect=urllib.error.HTTPError(mod.CODEX_OAUTH_TOKEN_URL, code, "Refused", {}, body)), mock.patch.object(mod, "_get_retry") as fetch:
+            try:
+                mod.query_codex()
+            except RuntimeError as exc:
+                assert f"HTTP {code}" in str(exc) and "codex login" in str(exc)
+            else:
+                raise AssertionError("a dead refresh token produced a result")
+        fetch.assert_not_called()
     with open(auth, encoding="utf-8") as f:
         assert json.load(f) == original, "a failed refresh rewrote auth.json"
     assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"]

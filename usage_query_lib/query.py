@@ -1161,7 +1161,7 @@ def query_kimi(errors=None):
     used/limit*100, the same 'how full' utilization sense as the Claude side.
     On a failed live fetch, or a refresh that never reached the token endpoint (http_request.never_sent), we fall back to the last cached payload (however
     stale), tagged with '_stale_age' seconds and '_stale_error' — same as the
-    Claude side. A 429 holds later runs off both endpoints (cache_store.serve_held)."""
+    Claude side. A usage-endpoint 429 holds later runs off both endpoints (cache_store.serve_held)."""
     _require_configured("Kimi", KIMI_CRED)
     # kimi-cli stores no account id
     c, data, stale = cache_store.read(KIMI_CACHE, CACHE_TTL, None)
@@ -1173,7 +1173,8 @@ def query_kimi(errors=None):
             data = _get(KIMI_URL, {"Authorization": f"Bearer {token}"})
             _write_cache(KIMI_CACHE, data, None)
         except Exception as e:
-            cache_store.back_off_on_429(KIMI_CACHE, c, None, e)
+            if token is not None:
+                cache_store.back_off_on_429(KIMI_CACHE, c, None, e)
             if stale is None or (token is None and not http_request.never_sent(e)):
                 raise
             data, age = stale
@@ -1811,7 +1812,7 @@ def _codex_refresh_locked(full, errors):
         raise RuntimeError(
             f"Codex token refresh failed (HTTP {e.code}). Codex normally "
             "refreshes this token on its own activity — run codex once and "
-            f"retry, or `codex login` if it persists. {detail}") from e
+            f"retry, or `codex login` if it persists. {detail}") from None
     if not resp.get("access_token"):
         raise RuntimeError("Codex token refresh returned no access_token")
     return _persist_codex_cred(full, resp, errors)
@@ -2214,7 +2215,7 @@ def query_codex(errors=None):
     A failed live fetch serves the last cached payload however stale, tagged
     with '_stale_age' (seconds) and '_stale_error' (the failure, as
     '<ExceptionType>: <message>', the form `errors` uses); raises if none.
-    A 429 holds later runs off the backend (cache_store.serve_held).
+    A usage 429 (a refresh error is raised from None) holds later runs off the backend (cache_store.serve_held).
     A machine with no Codex credentials raises ProviderNotConfigured before
     the cache is read, so a removed install's leftover cache never reports."""
     _require_configured("Codex", CODEX_AUTH)
