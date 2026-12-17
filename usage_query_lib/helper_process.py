@@ -6,8 +6,9 @@ import sys
 import threading
 from contextlib import suppress
 
-# Default action ends the process on Linux and macOS; fault signals are ours
-TRAPPED = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGUSR1", "SIGUSR2", "SIGALRM", "SIGVTALRM", "SIGPROF", "SIGXCPU") if hasattr(signal, name))
+# Default action: end the process. SIGPOLL is Linux's SIGIO, which macOS ignores
+TRAPPED = (*(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGUSR1", "SIGUSR2", "SIGALRM", "SIGVTALRM", "SIGPROF", "SIGXCPU", "SIGPWR", "SIGSTKFLT", "SIGPOLL") if hasattr(signal, name)),
+           *range(getattr(signal, "SIGRTMIN", 0), getattr(signal, "SIGRTMAX", -1) + 1))
 
 
 def _stop(signum: int):
@@ -22,7 +23,7 @@ def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
     def trap(signum, _frame):
         if armed:
             _stop(signum)
-        pending.append(signum)  # raised inside Popen it would skip the group kill
+        pending.append(signum)  # raised now, it would skip the kill or a restore
     traps = TRAPPED if posix and threading.current_thread() is threading.main_thread() else ()
     saved = {sig: signal.signal(sig, trap) for sig in traps
              if signal.getsignal(sig) == (signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL)}
@@ -32,9 +33,12 @@ def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
             try:
                 armed = True
                 if pending:
-                    _stop(pending[0])
+                    signum = pending[0]
+                    pending.clear()
+                    _stop(signum)
                 out, err = proc.communicate(timeout=timeout)
             except BaseException:
+                armed = False  # later signals wait for the kill and restore
                 if posix:
                     with suppress(ProcessLookupError, PermissionError):  # macOS: EPERM for an all-zombie group
                         os.killpg(proc.pid, signal.SIGKILL)
@@ -43,8 +47,9 @@ def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
                     proc.communicate()
                 raise
     finally:
+        armed = False
         for sig, handler in saved.items():
             signal.signal(sig, handler)
-        if pending and not armed:  # Popen failed
+        if pending:
             _stop(pending[0])
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)

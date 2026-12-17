@@ -282,7 +282,8 @@ On POSIX, a terminating signal sent to usage-query while the helper runs also
 stops the helper and the processes it started. Two kinds are left alone:
 SIGKILL, which cannot be caught, so the helper outlives a SIGKILL of
 usage-query's group; and the fault signals (SIGSEGV, SIGBUS, SIGFPE, SIGILL,
-SIGABRT, SIGTRAP, SIGSYS), which report a fault in usage-query itself.
+SIGABRT, SIGTRAP, SIGSYS and macOS's SIGEMT), which report a fault in
+usage-query itself.
 
 The z.ai provider resolves its API key the way the bundle's `spawn_zai`
 launchers do — `$ZAI_API_KEY`, then `~/.config/claude-zai/api-key`, then the
