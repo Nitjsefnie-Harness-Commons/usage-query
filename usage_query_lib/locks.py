@@ -58,14 +58,14 @@ def own_lock(path, what, wait=30):
 
 
 @contextmanager
-def heartbeat(*paths):
+def heartbeat(*paths, touch=os.utime):
     stop = threading.Event()
 
     def beat():
         while not stop.wait(LOCK_HEARTBEAT):
             for path in paths:
                 with suppress(OSError):
-                    os.utime(path)
+                    touch(path)
 
     thread = threading.Thread(target=beat, daemon=True)
     thread.start()
@@ -92,27 +92,41 @@ def mkdir_lock(path, stale):
         return False
 
 
-def _identity(path):
-    found = os.stat(path)
-    return found.st_dev, found.st_ino
+def _stamp(path):
+    """Set an mtime older than any directory made from now on, in even seconds every filesystem keeps exactly."""
+    stamp = int(time.time()) // 2 * 2 - 2
+    os.utime(path, (stamp, stamp))
+    return stamp * 10**9
 
 
 @contextmanager
 def held_dirs(*paths):
     """On exit remove each lock directory only while it is still the one made."""
-    made = []
+    made = {}
+
+    def ours(path):
+        found = os.stat(path)
+        dev, ino, stamp = made[path]
+        return (found.st_dev, found.st_ino) == (dev, ino) and found.st_mtime_ns <= stamp
+
+    def touch(path):
+        if ours(path):
+            made[path] = made[path][:2] + (_stamp(path),)
+
     try:
         for path in paths:
             with suppress(OSError):
-                made.append((path, _identity(path)))
+                found = os.stat(path)
+                made[path] = found.st_dev, found.st_ino, found.st_mtime_ns
+                touch(path)
         if len(made) < len(paths):
             raise FileNotFoundError(f"a lock directory among {paths} was gone before it was held")
-        with heartbeat(*paths):
+        with heartbeat(*paths, touch=touch):
             yield
     finally:
-        for path, identity in reversed(made):
+        for path in reversed(made):
             with suppress(OSError):
-                if _identity(path) == identity:
+                if ours(path):
                     os.rmdir(path)
 
 

@@ -123,8 +123,12 @@ at once, also when both find it stale or one was stopped past its stale age.
 The OS lock's wait counts toward the same deadline, and a run that gets the OS
 lock at that deadline still tries for the accounts lock file once. Release
 removes the accounts lock file only while it still carries the owner nonce this
-run wrote, and a lock directory only while it is the one this run created; a
-lock already gone is no error. A lock this run made but could not finish taking
+run wrote, and a lock directory only while it is the one this run created:
+each touch of a held directory (on taking it, then every 5 seconds) sets its
+modification time to a whole even second 2 to 4 seconds back, which every
+filesystem stores exactly and which is older than any directory made since, so
+a directory another holder makes again after a reclaim, even at the same inode,
+is neither touched nor removed. A lock already gone is no error. A lock this run made but could not finish taking
 (its owner nonce could not be written, or one of Claude Code's directories was
 gone before the hold began) is removed at once instead of being left for the
 reclaim. The switcher and Claude Code take no such OS lock, so after a reclaim
