@@ -1,0 +1,20 @@
+# The [extend] line keeps gitleaks's default rules as the gate; the secret-scan
+# action rewrites this exact `useDefault = true` line, so keep it on its own.
+[extend]
+useDefault = true
+
+# The two public OAuth client ids in usage_query_lib/query.py (Claude Code's and
+# kimi-cli's, both shipped in the vendors' CLIs). Matched by value, so moving
+# their lines changes nothing, and by rule and path, so the same value anywhere
+# else, or any other value in this file, is still reported. condition = "AND"
+# is required: the default "OR" would let the path alone exempt the whole file.
+[[allowlists]]
+description = "public OAuth client ids in query.py"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+    '''^usage_query_lib/query\.py$''',
+]
+regexes = [
+    '''^(?:9d1c250a-e61b-44d9-88ed-5944d1962f5e|17e5f671-d194-4dfb-9706-5516cb48c098)$''',
+]
