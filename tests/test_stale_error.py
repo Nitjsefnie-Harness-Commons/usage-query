@@ -305,7 +305,7 @@ def test_a_claude_or_kimi_refresh_serves_the_cache_only_when_it_never_reached_th
                     assert rc == 0 and got["errors"] == {}, (provider, failure, got)
                     assert got["usage"][provider]["_stale_age"] == STALE_FOR and got["usage"][provider]["_stale_error"] == f"URLError: {failure}", (provider, got)
                 else:
-                    assert rc == 1 and list(got["errors"]) == [provider] and got["usage"] == {}, (provider, failure, seeded, got)
+                    assert rc == 1 and list(got["errors"]) == [provider] and got["usage"] == {} and (failure in sent or got["errors"][provider] == f"URLError: {failure}"), (provider, failure, seeded, got)
             assert rig.fetch.call_count == 0, rig.fetch.call_args_list
 
 
