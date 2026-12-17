@@ -217,22 +217,22 @@ def posting(http, check):
 
 
 def test_live_pair_refreshes_only_under_claude_codes_lock(tmp):
-    # Every route to the live file: the live path itself, a stash path the
-    # snapshot redirects because that stash is live, and no accounts directory.
-    for case in ("live", "redirected-stash", "no-accounts-dir"):
+    # Every route to the live file: the live path itself, a stash path the snapshot redirects because that
+    # stash is live, a stash a swap makes live before its refresh's lock, and no accounts directory.
+    for case in ("live", "redirected-stash", "made-live-stash", "no-accounts-dir"):
         home = os.path.join(tmp, case)
         os.makedirs(home)
         with setup(home, {"new-access": 25}, LIVE_REFRESH) as (mod, accounts, http):
             if case != "no-accounts-dir":
-                install(accounts)
+                install(accounts, beta_stale=case == "made-live-stash")
             credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
             current, legacy = claude_code_locks(mod)
-            path = str(accounts / "alpha.json") if case == "redirected-stash" else mod.CLAUDE_CRED
+            path = {"redirected-stash": str(accounts / "alpha.json"), "made-live-stash": str(accounts / "beta.json")}.get(case, mod.CLAUDE_CRED)
 
             def held(current=current, legacy=legacy, case=case):
                 assert current.is_dir() and legacy.is_dir(), f"{case}: POST outside Claude Code's lock"
 
-            with posting(http, held):
+            with posting(http, held), on_lock_entry(mod, accounts, 2 if case == "made-live-stash" else 0, lambda a, live=Path(mod.CLAUDE_CRED): swap(a, "beta") or credentials(live, "live-token", stale=True)):
                 assert mod._claude_access_token(path, {}) == "new-access", case
             assert http.calls == [("refresh", "live-token-refresh")], (case, http.calls)
             assert not current.exists() and not legacy.exists(), case
@@ -267,24 +267,24 @@ def waiting_on(mod, release):
 
 
 def test_live_refresh_waits_for_claude_code_and_adopts_its_rotation(tmp):
-    with setup(tmp, {"cc-rotated": 30}, {}) as (mod, accounts, http):
-        install(accounts)
-        credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
-        current, _ = claude_code_locks(mod)
-        current.mkdir()  # Claude Code is mid-refresh
-        release = threading.Event()
-        waited, sleeping = waiting_on(mod, release)
-        with sleeping:
-            worker, out = started(lambda: mod._claude_access_token(mod.CLAUDE_CRED, {}))
-            assert waited.wait(WAIT), "the live refresh did not wait on Claude Code's lock"
-            assert http.calls == [], "POSTed while Claude Code held its lock"
-            credentials(Path(mod.CLAUDE_CRED), "cc-rotated")
-            current.rmdir()
-            release.set()
-            worker.join(WAIT)
-        assert out == {"token": "cc-rotated"}, out
-        assert http.calls == [], "spent the refresh token Claude Code had already rotated"
-        assert not current.exists()
+    for installed in (True, False):  # False: no accounts directory
+        with setup(os.path.join(tmp, str(installed)), {"cc-rotated": 30}, {}) as (mod, accounts, http):
+            if installed:
+                install(accounts)
+            credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
+            (current := claude_code_locks(mod)[0]).mkdir()  # Claude Code is mid-refresh
+            waited, sleeping = waiting_on(mod, release := threading.Event())
+            with sleeping:
+                worker, out = started(lambda mod=mod: mod._claude_access_token(mod.CLAUDE_CRED, {}))
+                assert waited.wait(WAIT), "the live refresh did not wait on Claude Code's lock"
+                assert http.calls == [], "POSTed while Claude Code held its lock"
+                credentials(Path(mod.CLAUDE_CRED), "cc-rotated")
+                mod.claude_rotation.record(mod.CLAUDE_CRED, fp("cc-rotated-refresh"), {"accessToken": "recorded", "refreshToken": "recorded-refresh", "expiresAt": (time.time() + 3600) * 1000})  # used as-is, not even replaced by a recorded successor
+                current.rmdir()
+                release.set()
+                worker.join(WAIT)
+            assert (out, http.calls) == ({"token": "cc-rotated"}, []), ("did not use the pair Claude Code rotated as-is", installed, out, http.calls)
+            assert not current.exists()
 
 
 def test_live_refresh_waits_while_the_legacy_lock_is_held(tmp):
