@@ -68,10 +68,7 @@ def test_a_reading_renders_its_labels_errors_and_notes_escaped_and_json_raw(tmp)
     with mock.patch.object(mod, "query_codex", return_value=reading):
         rc, text, err = _main(mod, "--codex")
         assert json.loads(_main(mod, "--codex", "--json")[1])["usage"]["codex"] == reading
-    assert rc == 0 and err == "" and text.splitlines()[:3] == [
-        "account                                                    window                  used  max*  resets  in",
-        f"Codex (cached 5s; refresh failed: E: {ESCAPED})  5h                        1%     —  r       1h",
-        f"{' ' * 59}7d:{ESCAPED}    1%     —  r       1h"], text
+    assert rc == 0 and err == "" and text.splitlines()[:3] == ["account                                                    window                  used  max*  resets  in", f"Codex (cached 5s; refresh failed: E: {ESCAPED})  5h                        1%     —  r       1h", f"{' ' * 59}7d:{ESCAPED}    1%     —  r       1h"], text
     assert mod._render_table([], ["note " + SEQUENCE]).splitlines()[2] == "note " + ESCAPED
 
 
