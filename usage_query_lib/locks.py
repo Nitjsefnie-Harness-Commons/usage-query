@@ -122,21 +122,19 @@ def exclusive_lock(path, what, wait=30):
     deadline = time.monotonic() + wait
     with own_lock(path, what, wait):
         removed_stale = False
-        while time.monotonic() < deadline:
+        while True:
             try:
                 fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
                 break
             except FileExistsError:
-                try:
+                if time.monotonic() >= deadline:
+                    raise LockTimeout(f"{what} lock was not acquired within {wait} s") from None
+                with suppress(FileNotFoundError):
                     if not removed_stale and time.time() - os.stat(path).st_mtime > 30:
                         os.remove(path)
                         removed_stale = True
                         continue
-                except FileNotFoundError:
-                    continue
-                time.sleep(min(0.1, max(0, deadline - time.monotonic())))
-        else:
-            raise LockTimeout(f"{what} lock was not acquired within {wait} s")
+                    time.sleep(min(0.1, max(0, deadline - time.monotonic())))
         owner = f"{os.getpid()} {time.time()} {secrets.token_hex(8)}\n"
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
