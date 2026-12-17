@@ -814,17 +814,17 @@ def _claude_refresh_grant(full, cred_path, account_name, source, errors):
 
 def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE_TTL, errors=None):
     """{'five_hour': {...}, 'weekly': {...}, '_stale_age': int?, '_stale_error': str?,
-    '_scoped_unread': str?} normalized, or raises. A fresh cache answers as-is; in
-    a cache-file 429 backoff _claude_header_probe reads the windows and the scoped
-    ones limits[] lists (only names from _claude_twin's when this cache has none;
-    with no list or such a name unread, '_scoped_unread' names the backoff); else one live fetch, whose 429 starts it
-    and runs the probe. Failing those, or a refresh that never reached the token
-    endpoint (http_request.never_sent), the last cache answers however stale, with
-    '_stale_age' (s) and '_stale_error' ('<ExceptionType>: <message>', as in `errors`).
-    Outside a backoff, a pending swap, or Claude Code's refresh lock or the accounts
-    lock held past CLAUDE_CODE_LOCK_WAIT (2 s), serves the cache with '_stale_age'
-    only (no fetch ran), or raises without one. A storage write lock timeout comes after
-    the grant and is written through (_write_live_claude_cred). Raises, reporting nothing, if the account changed by the token read (no request sent), a cache write (none made) or the end."""
+    '_scoped_unread': str?} normalized, or raises. A fresh cache answers as-is; in a cache-file 429
+    backoff _claude_header_probe reads the windows and the scoped ones limits[] lists (only names
+    from _claude_twin's when this cache has none; with no list or such a name unread, '_scoped_unread'
+    names the backoff); else one live fetch, whose 429 starts it and runs the probe. Failing those,
+    or a refresh that never reached the token endpoint (http_request.never_sent), the last cache
+    answers however stale, with '_stale_age' (s) and '_stale_error' ('<ExceptionType>: <message>',
+    as in `errors`). Outside a backoff, a pending swap, or Claude Code's refresh lock or the accounts
+    lock held past CLAUDE_CODE_LOCK_WAIT (2 s), serves the cache with '_stale_age' only (no fetch
+    ran), or raises without one. A storage write lock timeout comes after the grant and is written
+    through (_write_live_claude_cred). Raises, reporting nothing, if the account changed by the token
+    read (no request sent), a cache write (none made) or the end."""
     cred_path = cred_path or CLAUDE_CRED
     cache_path = cache_path or CACHE
     _require_configured("Claude", cred_path)
