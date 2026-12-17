@@ -75,6 +75,7 @@ def _connection(base, deadline):
             data = super().read(left if amt is None or amt < 0 else min(amt, left))
             self._body_read += len(data)
             if self._body_read > MAX_BODY:
+                self.close()  # urllib's redirect handler leaves it open when this raises
                 raise BodyTooLarge(f"response body over {MAX_BODY} bytes")
             return data
 
