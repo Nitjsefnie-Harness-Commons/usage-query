@@ -80,6 +80,7 @@
 !/tests/test_openrouter_balance.py
 !/tests/test_refresh_coordination.py
 !/tests/test_stale_error.py
+!/tests/test_terminal_text.py
 !/tests/test_package_contract.py
 !/tests/test_usage_query_behavior.py
 !/tests/test_usage_query_oauth.py
@@ -94,4 +95,5 @@
 !/usage_query_lib/cache_store.py
 !/usage_query_lib/claude_probe.py
 !/usage_query_lib/claude_state.py
+!/usage_query_lib/terminal_text.py
 !/usage_query_lib/zai_schedule.py
