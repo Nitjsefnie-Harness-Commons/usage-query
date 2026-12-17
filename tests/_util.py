@@ -80,8 +80,7 @@ def runner(tests, tmp_prefix="usagequerytests_"):
                 print(f"  SKIP  {t.__name__}: {e}")
             except AssertionError as e:
                 failed.append(t.__name__)
-                # A bare `assert x == y` carries no message, which on a
-                # platform you cannot run locally leaves nothing to go on.
+                # A bare `assert x == y` carries no message, which on a platform you cannot run locally leaves nothing to go on.
                 detail = str(e) or _assertion_site(e)
                 print(f"  FAIL  {t.__name__}: {detail}")
             except Exception as e:  # noqa: BLE001

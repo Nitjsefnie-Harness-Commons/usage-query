@@ -172,7 +172,6 @@ def _zai_envelope():
     the scoped-row fallback has something to fall back to."""
     def ms(dt):
         return int(dt.timestamp() * 1000)
-
     return {"code": 200, "msg": "Operation successful", "success": True, "data": {"level": "lite", "limits": [{"type": "CREDIT_LIMIT", "unit": 3, "number": 5, "usage": 2000, "currentValue": 26, "remaining": 1973, "percentage": 1, "nextResetTime": ms(datetime(2026, 8, 28, 15, 0, tzinfo=timezone.utc))}, {"type": "CREDIT_LIMIT", "unit": 6, "number": 1, "usage": 10000, "currentValue": 52, "remaining": 9948, "percentage": 2, "nextResetTime": ms(datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc))}, {"type": "CREDIT_LIMIT", "unit": 4, "number": 30, "usage": 1000, "currentValue": 5, "remaining": 995, "percentage": 1, "nextResetTime": ms(datetime(2026, 8, 28, 18, 0, tzinfo=timezone.utc))}]}}
 
 

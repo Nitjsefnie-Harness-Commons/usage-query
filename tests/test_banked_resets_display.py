@@ -48,7 +48,6 @@ def _main_text(mod, codex=None, zai=None, argv=()):
                 raise absent
             return value
         return call
-
     with mock.patch.object(mod, "query_claude", side_effect=pinned(None)), mock.patch.object(mod, "query_kimi", side_effect=pinned(None)), mock.patch.object(mod, "query_codex", side_effect=pinned(codex)), mock.patch.object(mod, "query_zai", side_effect=pinned(zai)):
         out = io.StringIO()
         with redirect_stdout(out):
