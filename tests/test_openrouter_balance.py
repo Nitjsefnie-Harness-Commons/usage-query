@@ -69,6 +69,13 @@ def assert_child_stopped(helper):
     assert not (helper.parent / "survived").exists(), "the helper's child outlived it"
 
 
+def signal_once_started(helper, sig):
+    deadline = time.monotonic() + 30
+    while not (helper.parent / "started").exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    os.kill(os.getpid(), sig)  # also after the deadline, so a child that never started ends the run and assert_child_stopped says so
+
+
 def test_timeout_stops_the_helper_and_its_children_and_keeps_usage(tmp):
     mod, helper = setup(tmp, SPAWNER)
     with mock.patch.object(mod, "TIMEOUT", 2):
@@ -85,10 +92,11 @@ def test_interrupt_or_terminating_signal_stops_the_helper_and_its_children(tmp):
     if os.name != "posix":
         _util.skip("signalling this process is POSIX-only")
     mod, helper = setup(tmp, SPAWNER)
+    mod.TIMEOUT = 60  # beyond signal_once_started's deadline, so a slow start is never mistaken for the helper timing out
     for sig, raised in ((signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, SystemExit), (signal.SIGHUP, SystemExit)):
         for marker in ("started", "survived"):
             (helper.parent / marker).unlink(missing_ok=True)
-        threading.Timer(1.5, os.kill, (os.getpid(), sig)).start()
+        threading.Thread(target=signal_once_started, args=(helper, sig)).start()
         try:
             run(mod)
             raise AssertionError(f"{sig!r} did not end the query")
