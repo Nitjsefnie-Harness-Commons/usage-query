@@ -178,6 +178,7 @@ def test_cache_hits_and_refresh_failures_at_the_ttl_boundary(tmp):
         rc, cell, text, _ = rig.cell()
         assert cell == rig.display and "refresh failed" not in text, text
         assert rig.fetch.call_count == 0, rig.fetch.call_args_list
+
         rig.seed(rig.ttl + 1)
         rc, entry, errors, _ = rig.entry()
         assert rc == 0 and errors == {}, (rc, errors)
@@ -340,16 +341,20 @@ def test_cached_fetch_reports_an_error_only_for_a_fetch_that_raised(tmp):
     path = os.path.join(tmp, "cache.json")
     Path(path).write_text(json.dumps({"fetched_at": time.time() - 600, "data": {"v": 1}}), encoding="utf-8")
     never = mock.Mock(side_effect=AssertionError("fetched"))
-    assert mod._cached_fetch(path, never, None, live=False)[0] == {"v": 1}  # live=False: no attempt, so no error to report.
+    # live=False: no attempt, so no error to report.
+    assert mod._cached_fetch(path, never, None, live=False)[0] == {"v": 1}
     assert mod._cached_fetch(path, never, None, live=False)[2:] == (None,)
     never.assert_not_called()
-    failing = mock.Mock(side_effect=ValueError("down"))  # live: the attempt raised, so the error is reported in `errors` form.
+    # live: the attempt raised, so the error is reported in `errors` form.
+    failing = mock.Mock(side_effect=ValueError("down"))
     data, age, error = mod._cached_fetch(path, failing, None)
     assert data == {"v": 1} and 599 <= age <= 700, (data, age)
     assert error == "ValueError: down", error
-    ok = mock.Mock(return_value={"v": 2})  # A success is neither stale nor in error.
+    # A success is neither stale nor in error.
+    ok = mock.Mock(return_value={"v": 2})
     assert mod._cached_fetch(path, ok, None) == ({"v": 2}, 0, None)
-    os.remove(path)  # Nothing cached and no fetch allowed still raises, as before.
+    # Nothing cached and no fetch allowed still raises, as before.
+    os.remove(path)
     try:
         mod._cached_fetch(path, never, None, live=False)
     except LookupError:
