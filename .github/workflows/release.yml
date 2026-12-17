@@ -65,20 +65,20 @@ jobs:
       - name: Wait for the other checks on this commit
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
-          # Own job ids, matched exactly; no other workflow uses these as ids or names.
-          OWN: ${{ github.job }} build publish
-        # The same waiter as tag.yml: `aggregate` must exist, `cancelled`
-        # counts as failure. tag.yml's `version` and `tag` count like any
-        # other check, so a tag on an unchecked commit publishes nothing.
+          # Exact: own jobs and tag.yml's, which start releases, not gate them; no other workflow uses these.
+          SKIP: ${{ github.job }} build publish version tag
+        # tag.yml's waiter: `aggregate` must exist, so an unchecked commit
+        # publishes nothing; `cancelled` counts as failure. The commit comes
+        # from HEAD: the docs do not say github.sha peels an annotated tag.
         run: |
+          SHA="$(git rev-parse HEAD)"
           deadline=$(( SECONDS + 45 * 60 ))
           while [ "$SECONDS" -lt "$deadline" ]; do
             runs="$(gh api --paginate \
               -H "Cache-Control: no-cache" \
               "repos/$REPO/commits/$SHA/check-runs" \
-              --jq '.check_runs[] | select(.name | IN(env.OWN | split(" ")[]) | not)
+              --jq '.check_runs[] | select(.name | IN(env.SKIP | split(" ")[]) | not)
                     | "\(.status)\t\(.conclusion)\t\(.name)"')"
 
             if [ -z "$runs" ]; then
