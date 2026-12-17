@@ -246,9 +246,11 @@ be read, and the reading carries `_scoped_unread`, the backoff note
 (`HTTPError: HTTP Error 429: backing off until <time>`), in `usage.claude` and in
 that account's `claude_accounts` entry; in the table the account's name carries
 `per-model caps not read: <reason>` in its parentheses, after any cached-age
-note, as in `Claude (per-model caps not read: <reason>)`. An account whose last
-full reading listed no model-scoped limit still has its list cached and shows no
-marker.
+note, as in `Claude (per-model caps not read: <reason>)`, and the marker drops
+its reason when the cached-age note already names it as the refresh failure,
+as in `Claude (cached Ns; refresh failed: <note>; per-model caps not read)`.
+An account whose last full reading listed no model-scoped limit still has its
+list cached and shows no marker.
 
 When `~/.agent-bundle/scripts/openrouter_key.py` exists, every provider selection
 also runs it as `credits --json` with a timeout. Its returned object appears

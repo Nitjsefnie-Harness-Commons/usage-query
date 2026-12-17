@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import _util
-from test_claude_backoff import PAYLOAD, query, rig
+from test_claude_backoff import PAYLOAD, query, rig, throttled
 
 RECORD, NOTHING = {"fetched_at": 0, "data": {"v": 1}, "account": None}, ({}, None, None)
 
@@ -81,6 +81,8 @@ def test_a_backoff_past_the_cap_or_not_finite_is_ignored(tmp):
     mod, cache, cred = rig(tmp, "uq_store_backoff", cached_age=600)
     in_range = time.time() + mod.cache_store.BACKOFF_CAP - 60
     assert not mod.cache_store.probe_held({"probe_failed_at": 10 ** 400}, 60)  # past a float's range: holds nothing
+    with mock.patch.object(mod.cache_store, "write"):  # an unwritable cache: the note comes from the backoff it computed
+        assert "backing off" in query(mod, cache, cred, throttled(), probe=lambda _t: PAYLOAD)[0].get("_scoped_unread", ""), "no unread note"
     for until, held, account in [(until, False, "credentials") for until in (1e300, 10 ** 400, float("inf"), float("nan"), in_range + 120)] + [(in_range, True, "credentials"), (in_range, False, "another")]:
         Path(cache).write_text(json.dumps({"fetched_at": time.time() - 600, "data": PAYLOAD, "backoff": {"streak": 1, "until": until}, "account": account}), encoding="utf-8")
         got, get = query(mod, cache, cred, lambda *_: PAYLOAD)
