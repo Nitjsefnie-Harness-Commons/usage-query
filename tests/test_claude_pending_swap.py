@@ -172,8 +172,7 @@ def test_marker_naming_state_file_uses_live_destination(tmp):
 def test_without_accounts_the_cache_follows_the_logged_in_account(tmp):
     with setup(tmp, {"live-token": 10, "other-token": 77}) as (mod, _, http):
         now = time.time()
-        for uuid, token, later, pct, stale in (("u-1", "live-token", 0, 10, False), ("u-1", "refreshed", 0, 10, False),
-                                               ("u-2", "other-token", 0, 77, False), ("u-2", "refreshed", 301, 77, True)):
+        for uuid, token, later, pct, stale in (("u-1", "live-token", 0, 10, False), ("u-1", "refreshed", 0, 10, False), ("u-2", "other-token", 0, 77, False), ("u-2", "refreshed", 301, 77, True)):
             (Path(tmp) / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": uuid}}), encoding="utf-8")
             credentials(Path(mod.CLAUDE_CRED), token)
             with mock.patch.object(mod.time, "time", return_value=now + later):
@@ -208,8 +207,7 @@ def test_a_switch_during_the_token_read_files_no_reading_under_the_wrong_account
             switch("alpha", held)
             cache.write_text(json.dumps(record), encoding="utf-8")
             before, calls = cache.read_bytes(), len(http.calls)
-            with mock.patch.object(mod, "_claude_header_probe", probe), \
-                    mock.patch.object(where, what, side_effect=lambda *a, r=getattr(where, what), n=name, t=token, u=uuid: switch(n, t, u) or r(*a)):
+            with mock.patch.object(mod, "_claude_header_probe", probe), mock.patch.object(where, what, side_effect=lambda *a, r=getattr(where, what), n=name, t=token, u=uuid: switch(n, t, u) or r(*a)):
                 assert switch_error(mod.query_claude, errors={}) == SWITCHED, (row, what, token)
             assert (cache.read_bytes() == before, json.loads(cache.read_bytes()).get("fetched_at"), http.calls[calls:]) == (kept, record.get("fetched_at"), sent), (row, what, token)
         switch("alpha", "live-token")  # the previous run filed nothing: alpha's next run reads its own

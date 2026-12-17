@@ -31,8 +31,7 @@ def script(name):
 
 def load(path, name=None):
     """Import the usage-query module by path without running its CLI block."""
-    name = name or ("mod_" + os.path.splitext(os.path.basename(path))[0]
-                    .replace("-", "_"))
+    name = name or ("mod_" + os.path.splitext(os.path.basename(path))[0].replace("-", "_"))
     spec = importlib.util.spec_from_file_location(f"{_PACKAGE.__name__}.{name}", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -97,5 +96,4 @@ def runner(tests, tmp_prefix="usagequerytests_"):
 
 
 def collect(namespace):
-    return [v for k, v in sorted(namespace.items())
-            if k.startswith("test_") and callable(v)]
+    return [v for k, v in sorted(namespace.items()) if k.startswith("test_") and callable(v)]

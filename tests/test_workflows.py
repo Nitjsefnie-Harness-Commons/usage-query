@@ -30,8 +30,7 @@ def test_every_job_that_runs_steps_sets_a_timeout_under_the_360_minute_default(t
 
 def test_ci_jobs_call_distinct_workflows(tmp):
     jobs = re.split(r"^  ([\w-]+):\s*$", CI_GATE.split("\njobs:\n", 1)[1], flags=re.M)
-    calls = {name: match.group(1).strip("'\"") for name, body in zip(jobs[1::2], jobs[2::2])
-             if (match := re.search(r"^    uses: +(\S+)", body, re.M))}
+    calls = {name: match.group(1).strip("'\"") for name, body in zip(jobs[1::2], jobs[2::2]) if (match := re.search(r"^    uses: +(\S+)", body, re.M))}
     assert "secrets" in calls and len(calls) == len(set(calls.values())), calls
 
 

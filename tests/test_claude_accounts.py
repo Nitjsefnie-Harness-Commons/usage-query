@@ -221,8 +221,7 @@ def test_inactive_scoped_rows_follow_account_windows_in_text(tmp):
 
 
 def test_stale_inactive_account_refreshes_only_its_stash(tmp):
-    with setup(tmp, {"live-token": 10, "beta-new": 50}, {
-            "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new", "expires_in": 3600}}) as (mod, accounts, http):
+    with setup(tmp, {"live-token": 10, "beta-new": 50}, {"beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new", "expires_in": 3600}}) as (mod, accounts, http):
         install(accounts, beta_stale=True)
         live = Path(mod.CLAUDE_CRED).read_bytes()
         alpha = (accounts / "alpha.json").read_bytes()
@@ -243,8 +242,7 @@ def test_stale_inactive_account_refreshes_only_its_stash(tmp):
 
 
 def test_refresh_failure_omits_only_failed_account(tmp):
-    with setup(tmp, {"live-token": 10, "gamma-token": 60}, {"beta-token-refresh": urllib.error.HTTPError(
-            "https://api.anthropic.com/v1/oauth/token", 400, "Bad Request", {}, io.BytesIO(b'{"error":"invalid_grant"}'))}) as (mod, accounts, http):
+    with setup(tmp, {"live-token": 10, "gamma-token": 60}, {"beta-token-refresh": urllib.error.HTTPError("https://api.anthropic.com/v1/oauth/token", 400, "Bad Request", {}, io.BytesIO(b'{"error":"invalid_grant"}'))}) as (mod, accounts, http):
         install(accounts, beta_stale=True)
         old = (accounts / "beta.json").read_bytes()
         credentials(accounts / "gamma.json", "gamma-token")
@@ -332,8 +330,7 @@ def test_inactive_account_cache_survives_minute_polling_and_expires(tmp):
 
 
 def test_stale_live_token_still_refreshes_live_credentials(tmp):
-    with setup(tmp, {"live-new": 20, "beta-token": 40}, {
-            "live-token-refresh": {"access_token": "live-new", "refresh_token": "live-refresh-new", "expires_in": 3600}}) as (mod, accounts, http):
+    with setup(tmp, {"live-new": 20, "beta-token": 40}, {"live-token-refresh": {"access_token": "live-new", "refresh_token": "live-refresh-new", "expires_in": 3600}}) as (mod, accounts, http):
         install(accounts)
         alpha = (accounts / "alpha.json").read_bytes()
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)

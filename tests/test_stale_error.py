@@ -316,8 +316,7 @@ def test_zai_reset_list_read_without_live_carries_no_stale_error(tmp):
     with mock.patch.dict(os.environ, {"HOME": tmp, "USERPROFILE": tmp}), ExitStack() as stack:
         rig = _Rig(_load(), tmp, "zai", stack)
         rig.seed()
-        envelope = {"code": 200, "msg": "ok", "success": True,
-                    "data": {"weekResets": [{"recordId": 1, "grantType": "DIRECT", "expireTime": "2026-10-29 00:13:36", "available": True}]}}
+        envelope = {"code": 200, "msg": "ok", "success": True, "data": {"weekResets": [{"recordId": 1, "grantType": "DIRECT", "expireTime": "2026-10-29 00:13:36", "available": True}]}}
         Path(rig.resets_cache).write_text(json.dumps({"fetched_at": NOW - STALE_FOR, "data": envelope}), encoding="utf-8")
         rc, entry, errors, _ = rig.entry()
         assert rc == 0 and errors == {}, (rc, errors)
