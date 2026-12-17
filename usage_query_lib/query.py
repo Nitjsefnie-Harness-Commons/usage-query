@@ -147,7 +147,7 @@ from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta, timezone
 from . import cache_store, claude_probe, claude_state, http_request, terminal_text, zai_schedule
 
-__version__ = "1.11.0"
+__version__ = "1.12.0"
 
 CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_CRED = os.path.expanduser("~/.claude/.credentials.json")
