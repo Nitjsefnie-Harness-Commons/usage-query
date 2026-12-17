@@ -79,7 +79,7 @@ class _Rig:
             stack.enter_context(_zai_sources(mod, files=(key_file,)))
             stack.enter_context(mock.patch.object(mod, "ZAI_CACHE", self.cache))
             stack.enter_context(mock.patch.object(mod, "ZAI_RESETS_CACHE", self.resets_cache))
-        self.fetch = mock.Mock(side_effect=self._answer)
+        self.real, self.fetch = getattr(mod, self.target), mock.Mock(side_effect=self._answer)
         stack.enter_context(mock.patch.object(mod, self.target, self.fetch))
         stack.enter_context(mock.patch.object(mod.time, "time", return_value=NOW))
         stack.enter_context(_frozen_clock(mod, MOMENT))
@@ -119,9 +119,9 @@ class _Rig:
         return rc, text.splitlines()[1].split("  ")[0], text, err
 
 
-def _each(tmp, check):
+def _each(tmp, check, providers=PROVIDERS):
     """Run `check(rig)` for every provider, each in its own directory."""
-    for provider in PROVIDERS:
+    for provider in providers:
         home = os.path.join(tmp, provider)
         os.makedirs(home)
         with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
@@ -239,6 +239,25 @@ def test_an_over_cap_body_falls_back_to_the_cache_as_a_malformed_one_does(tmp):
         assert bodies[-1].tell() == cap + 1, bodies[-1].tell()
 
 
+def test_a_429_holds_every_later_run_off_the_endpoint_until_the_backoff_ends(tmp):
+    def check(rig):  # Claude's hold reads the inference headers instead: test_claude_backoff.py
+        Path(rig.tmp, "codex-cred.json").write_text(json.dumps({"tokens": {"access_token": "opaque-token", "account_id": "a"}}), encoding="utf-8")
+        rig.fetch.side_effect, note = rig.real, time.strftime("HTTPError: HTTP Error 429: backing off until %H:%M:%S", time.localtime(NOW + 3600))
+        rig.seed()
+        with mock.patch(_util.URLOPEN, side_effect=urllib.error.HTTPError("u", 429, "Too Many Requests", {"Retry-After": "3600"}, io.BytesIO(b""))) as urlopen:  # Codex's 429 is the __cause__ of a RuntimeError
+            first, record, second = rig.entry()[1], json.loads(Path(rig.cache).read_text(encoding="utf-8")), rig.entry()[1]
+            rig.seed(record={"backoff": record["backoff"]})
+            rc, raw, _ = rig.main("--json")
+        assert first["_stale_error"] == ("RuntimeError: Codex rate-limit request failed (HTTP 429)" if rig.provider == "codex" else "HTTPError: HTTP Error 429: Too Many Requests"), first
+        assert (record["fetched_at"], record["data"], record["backoff"]) == (NOW - STALE_FOR, rig.payload, {"streak": 1, "until": NOW + 3600}), record
+        assert urlopen.call_count == 1 and (second["_stale_age"], second["_stale_error"]) == (STALE_FOR, note) and rc == 1 and json.loads(raw)["errors"] == {rig.provider: "RuntimeError: " + note}, (urlopen.call_args_list, second, raw)
+        rig.fetch.side_effect, rig.outcome, record["backoff"]["until"] = rig._answer, rig.payload, NOW  # the hold is over
+        rig.seed(record=record)
+        assert "_stale_error" not in rig.entry()[1] and "backoff" not in json.loads(Path(rig.cache).read_text(encoding="utf-8"))
+
+    _each(tmp, check, PROVIDERS[1:])
+
+
 def test_cached_windows_keep_their_own_pace_and_recovery(tmp):
     def check(rig):
         rig.seed(0)
@@ -310,12 +329,13 @@ def test_a_claude_or_kimi_refresh_serves_the_cache_only_when_it_never_reached_th
 
 
 def test_zai_reset_list_read_without_live_carries_no_stale_error(tmp):
-    """A failed quota fetch never asks for the reset list: its stale cache
-    answers (live=False) and neither it nor the quota entry may report a
-    failure that belongs to the quota call alone."""
+    """A failed quota fetch never asks for the reset list, which would add a second timeout in front of
+    rows that are ready: its stale cache answers (live=False), or none, and neither it nor the quota
+    entry may report a failure that belongs to the quota call alone."""
     with mock.patch.dict(os.environ, {"HOME": tmp, "USERPROFILE": tmp}), ExitStack() as stack:
         rig = _Rig(_load(), tmp, "zai", stack)
         rig.seed()
+        assert "_weekly_resets" not in rig.entry()[1]  # none cached, none fetched
         envelope = {"code": 200, "msg": "ok", "success": True, "data": {"weekResets": [{"recordId": 1, "grantType": "DIRECT", "expireTime": "2026-10-29 00:13:36", "available": True}]}}
         Path(rig.resets_cache).write_text(json.dumps({"fetched_at": NOW - STALE_FOR, "data": envelope}), encoding="utf-8")
         rc, entry, errors, _ = rig.entry()
@@ -323,7 +343,7 @@ def test_zai_reset_list_read_without_live_carries_no_stale_error(tmp):
         assert entry["_stale_error"] == ZAI_ERROR, entry
         assert entry["_weekly_resets"]["stale_age"] == STALE_FOR, entry
         assert "_stale_error" not in entry["_weekly_resets"], entry
-        assert [c.args[0] for c in rig.fetch.call_args_list] == [rig.mod.ZAI_URL], rig.fetch.call_args_list
+        assert [c.args[0] for c in rig.fetch.call_args_list] == [rig.mod.ZAI_URL] * 2, rig.fetch.call_args_list
 
 
 def test_cached_fetch_reports_an_error_only_for_a_fetch_that_raised(tmp):
