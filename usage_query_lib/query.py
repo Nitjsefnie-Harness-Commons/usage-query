@@ -145,7 +145,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta, timezone
-from . import cache_store, claude_probe, claude_state, zai_schedule
+from . import cache_store, claude_probe, claude_state, terminal_text, zai_schedule
 
 __version__ = "1.11.0"
 
@@ -2355,15 +2355,13 @@ def _table_rows(account, res):
 def _render_table(rows, provider_notes=None):
     """Aligned table, provider notes, and shared pace/timezone footnotes."""
     head = ("account", "window", "used", "max*", "resets", "in", "", "")
-    widths = [max(len(r[i]) for r in [head] + rows) for i in range(len(head))]
-    out = []
-    for r in [head] + rows:
-        cells = [r[i].ljust(widths[i]) if i in (0, 1, 4, 7)
-                 else r[i].rjust(widths[i]) for i in range(len(head))]
-        out.append("  ".join(cells).rstrip())
+    rows = [head] + [tuple(map(terminal_text.escape, r)) for r in rows]
+    widths = [max(len(r[i]) for r in rows) for i in range(len(head))]
+    out = ["  ".join(r[i].ljust(widths[i]) if i in (0, 1, 4, 7) else r[i].rjust(widths[i])
+                     for i in range(len(head))).rstrip() for r in rows]
     out.append("")
     if provider_notes:
-        out.extend(provider_notes)
+        out.extend(map(terminal_text.escape, provider_notes))
         out.append("")
     out.append("* max = utilization ceiling if burning at a constant rate; "
                "OVER PACE = above it (will exhaust before the reset); "
@@ -2470,7 +2468,7 @@ def main(argv=None):
                         provider_notes.append(
                             _banked_spend_note(name, _ZAI_SPEND_ROUTE))
             elif account in errors and not args.quiet:
-                print(f"{name}: ERROR — {errors[account]}", file=sys.stderr)
+                print(terminal_text.escape(f"{name}: ERROR — {errors[account]}"), file=sys.stderr)
             if account == "claude":
                 for name, reading in (accounts or {}).items():
                     if not reading["live"]:
@@ -2478,11 +2476,11 @@ def main(argv=None):
         if not args.quiet:
             for account, error in errors.items():
                 if account.startswith("claude:"):
-                    print(f"Claude {account.split(':', 1)[1]}: ERROR — {error}", file=sys.stderr)
+                    print(terminal_text.escape(f"Claude {account.split(':', 1)[1]}: ERROR — {error}"), file=sys.stderr)
             if "openrouter" in errors:
-                print(f"OpenRouter: ERROR — {errors['openrouter']}", file=sys.stderr)
+                print(terminal_text.escape(f"OpenRouter: ERROR — {errors['openrouter']}"), file=sys.stderr)
             if "claude_accounts" in errors:
-                print(f"Claude accounts: ERROR — {errors['claude_accounts']}", file=sys.stderr)
+                print(terminal_text.escape(f"Claude accounts: ERROR — {errors['claude_accounts']}"), file=sys.stderr)
         if rows:
             print(_render_table(rows, provider_notes))
         if openrouter is not None:
