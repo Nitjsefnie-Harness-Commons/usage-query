@@ -46,9 +46,7 @@ def refreshing(tmp, name="alpha", change=None, allow_held=False):
     GET never does."""
     old_token = "live-token" if name == "alpha" else "beta-token"
     with setup(tmp, {"new-access": 25, "beta-token": 40}, {
-        old_token + "-refresh": {"access_token": "new-access",
-                                 "refresh_token": "new-refresh", "expires_in": 3600},
-    }) as (mod, accounts, http):
+            old_token + "-refresh": {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}}) as (mod, accounts, http):
         install(accounts, beta_stale=name == "beta")
         if name == "alpha":
             credentials(Path(mod.CLAUDE_CRED), old_token, stale=True)
@@ -57,9 +55,7 @@ def refreshing(tmp, name="alpha", change=None, allow_held=False):
         def request(req, timeout=None):
             if not allow_held:
                 expect = req.full_url == mod.CLAUDE_OAUTH_TOKEN_URL
-                assert lock.exists() == expect, (
-                    "refresh POST ran without the accounts lock" if expect
-                    else "network request held the accounts lock")
+                assert lock.exists() == expect, "refresh POST ran without the accounts lock" if expect else "network request held the accounts lock"
             answer = http(req, timeout)
             if req.full_url == mod.CLAUDE_OAUTH_TOKEN_URL and change:
                 change(accounts)
@@ -72,8 +68,7 @@ def refreshing(tmp, name="alpha", change=None, allow_held=False):
 def query(mod, accounts, name, errors):
     if name == "alpha":
         return mod.query_claude(errors=errors)
-    return mod.query_claude(str(accounts / f"{name}.json"),
-                            str(accounts / f".{name}.usage-cache"), errors=errors)
+    return mod.query_claude(str(accounts / f"{name}.json"), str(accounts / f".{name}.usage-cache"), errors=errors)
 
 
 SWITCHED = "the Claude account changed during the reading"
@@ -229,10 +224,8 @@ def test_live_marker_or_stash_lost_during_refresh_still_updates_live_file(tmp):
 
 
 def test_swap_between_marker_and_credential_read_cannot_misidentify_pair(tmp):
-    with setup(tmp, {"alpha-new": 20, "beta-new": 50}, {
-        "live-token-refresh": {"access_token": "alpha-new", "refresh_token": "alpha-refresh-new"},
-        "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new"},
-    }) as (mod, accounts, http):
+    with setup(tmp, {"alpha-new": 20, "beta-new": 50}, {"live-token-refresh": {"access_token": "alpha-new", "refresh_token": "alpha-refresh-new"},
+                                                        "beta-token-refresh": {"access_token": "beta-new", "refresh_token": "beta-refresh-new"}}) as (mod, accounts, http):
         install(accounts, beta_stale=True)
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
         beta = (accounts / "beta.json").read_bytes()
@@ -258,8 +251,7 @@ def test_swap_between_marker_and_credential_read_cannot_misidentify_pair(tmp):
             return http(req, timeout)
 
         errors = {}
-        with mock.patch("builtins.open", side_effect=opened), \
-                mock.patch("urllib.request.urlopen", side_effect=request):
+        with mock.patch("builtins.open", side_effect=opened), mock.patch("urllib.request.urlopen", side_effect=request):
             assert switch_error(query, mod, accounts, "alpha", errors) == SWITCHED
         assert errors == {} and attempted
         assert json.loads((accounts / "alpha.json").read_text(encoding="utf-8"))["claudeAiOauth"]["refreshToken"] == "alpha-refresh-new"
@@ -295,8 +287,7 @@ def held_by_process(lock):
         "    os.remove(path)\n"
     )
     with subprocess.Popen([sys.executable, "-c", source, str(lock), str(Path(__file__).resolve().parent)],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True) as child:
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
         try:
             assert child.stdout.readline().strip() == "locked"
             yield child
@@ -318,8 +309,7 @@ def test_snapshot_lock_deadline_does_not_refresh(tmp):
             sleeps.append(seconds)
 
         with held_by_process(accounts / ".lock") as child:
-            with mock.patch.object(mod.time, "monotonic", side_effect=lambda: clock[0]), \
-                    mock.patch.object(mod.time, "sleep", side_effect=sleep):
+            with mock.patch.object(mod.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(mod.time, "sleep", side_effect=sleep):
                 rc, raw, _, got = run_json(mod)
             assert rc == 1 and "claude" in got["errors"], raw
             assert "lock" in got["errors"]["claude"].lower() and "claude" not in got["usage"]
@@ -347,8 +337,7 @@ def test_stale_lock_is_removed_and_refresh_persists(tmp):
             return real_open(path, flags, mode)
 
         errors = {}
-        with mock.patch.object(mod.os, "open", side_effect=opened), \
-                mock.patch.object(mod.time, "sleep", side_effect=AssertionError("stale lock was not reclaimed immediately")):
+        with mock.patch.object(mod.os, "open", side_effect=opened), mock.patch.object(mod.time, "sleep", side_effect=AssertionError("stale lock was not reclaimed immediately")):
             got = query(mod, accounts, "alpha", errors)
         assert errors == {} and got["five_hour"]["pct"] == 25
         assert len(acquired) >= 2, "stale lock was never retried"
@@ -357,9 +346,7 @@ def test_stale_lock_is_removed_and_refresh_persists(tmp):
 
 
 def test_no_accounts_directory_refreshes_without_creating_lock(tmp):
-    with setup(tmp, {"new-access": 25}, {
-        "live-token-refresh": {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600},
-    }) as (mod, accounts, _):
+    with setup(tmp, {"new-access": 25}, {"live-token-refresh": {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}}) as (mod, accounts, _):
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
         real_open = os.open
         locks = []

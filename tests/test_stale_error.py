@@ -12,8 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _util  # noqa: E402
-from test_usage_query_behavior import (  # noqa: E402
-    _frozen_clock, _zai_envelope, _zai_sources)
+from test_usage_query_behavior import _frozen_clock, _zai_envelope, _zai_sources  # noqa: E402
 from test_usage_query_oauth import _codex_payload  # noqa: E402
 from test_claude_accounts import run  # noqa: E402
 
@@ -39,8 +38,7 @@ class _Rig:
 
     def __init__(self, mod, tmp, provider, stack):
         self.mod, self.provider, self.tmp = mod, provider, tmp
-        self.display = {"claude": "Claude", "kimi": "Kimi", "codex": "Codex",
-                        "zai": "z.ai"}[provider]
+        self.display = {"claude": "Claude", "kimi": "Kimi", "codex": "Codex", "zai": "z.ai"}[provider]
         self.error = "RuntimeError: refresh boom"
         self.outcome = RuntimeError("refresh boom")
         self.ttl = mod.CACHE_TTL
@@ -60,8 +58,7 @@ class _Rig:
         elif provider == "kimi":
             block = {"limit": "100", "remaining": "40", "resetTime": session_reset}
             self.cache, self.payload = os.path.join(tmp, "kimi.cache"), {
-                "limits": [{"window": {"duration": 300, "timeUnit": "MINUTE"},
-                            "detail": block}], "usage": dict(block, remaining="25", resetTime=weekly_reset)}
+                "limits": [{"window": {"duration": 300, "timeUnit": "MINUTE"}, "detail": block}], "usage": dict(block, remaining="25", resetTime=weekly_reset)}
             self.target = "_get"
             stack.enter_context(mock.patch.object(mod, "KIMI_CRED", cred))
             stack.enter_context(mock.patch.object(mod, "KIMI_CACHE", self.cache))
@@ -157,8 +154,7 @@ def test_a_failed_fetch_served_from_cache_carries_the_error(tmp):
         # A stale-served provider is still a reading, not a query failure.
         assert rc == 0 and errors == {} and err == "", (rc, errors, err)
         rc, cell, _, err = rig.cell()
-        assert cell == (f"{rig.display} (cached {STALE_FOR}s; "
-                        f"refresh failed: {rig.error})"), cell
+        assert cell == f"{rig.display} (cached {STALE_FOR}s; refresh failed: {rig.error})", cell
         assert rc == 0 and err == "", (rc, err)
 
     _each(tmp, check)
@@ -214,12 +210,10 @@ def test_non_finite_cached_windows_are_provider_errors(tmp):
         if rig.provider == "claude":
             data["five_hour"].update(utilization="NaN", resets_at=None)
         elif rig.provider == "kimi":
-            for quota in ({"limit": "Infinity", "used": "1"}, {"limit": "0", "used": "NaN"},
-                          {"limit": "0", "remaining": "NaN"}):
+            for quota in ({"limit": "Infinity", "used": "1"}, {"limit": "0", "used": "NaN"}, {"limit": "0", "remaining": "NaN"}):
                 data["usage"] = dict(quota, resetTime=None)
                 assert_error(rig)
-            for window in ({"duration": "Infinity"}, {"duration": "Infinity", "timeUnit": "unknown"},
-                           {"duration": "1e305", "timeUnit": "TIME_UNIT_HOUR"}):
+            for window in ({"duration": "Infinity"}, {"duration": "Infinity", "timeUnit": "unknown"}, {"duration": "1e305", "timeUnit": "TIME_UNIT_HOUR"}):
                 data["usage"] = {"limit": "100", "used": "1", "resetTime": None, "window": window}
                 assert_error(rig)
             return
@@ -257,16 +251,12 @@ def test_json_writer_leaves_stdout_empty_on_a_non_finite_value(tmp):
 
 
 def test_claude_lock_timeout_and_pending_swap_fallbacks_carry_no_error(tmp):
-    for name, exc_name in (("lock", "_LockTimeout"),
-                           ("swap", "_ClaudeSwapPending")):
+    for name, exc_name in (("lock", "_LockTimeout"), ("swap", "_ClaudeSwapPending")):
         home = os.path.join(tmp, name)
         os.makedirs(home)
-        with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), \
-                ExitStack() as stack:
+        with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), ExitStack() as stack:
             rig = _Rig(_load(), home, "claude", stack)
-            stack.enter_context(mock.patch.object(
-                rig.mod, "_claude_access_token",
-                side_effect=getattr(rig.mod, exc_name)("held")))
+            stack.enter_context(mock.patch.object(rig.mod, "_claude_access_token", side_effect=getattr(rig.mod, exc_name)("held")))
             rig.seed()
             rc, entry, errors, err = rig.entry()
             assert rc == 0 and errors == {} and err == "", (name, rc, errors)
@@ -282,23 +272,18 @@ def test_zai_reset_list_read_without_live_carries_no_stale_error(tmp):
     """A failed quota fetch never asks for the reset list: its stale cache
     answers (live=False) and neither it nor the quota entry may report a
     failure that belongs to the quota call alone."""
-    with mock.patch.dict(os.environ, {"HOME": tmp, "USERPROFILE": tmp}), \
-            ExitStack() as stack:
+    with mock.patch.dict(os.environ, {"HOME": tmp, "USERPROFILE": tmp}), ExitStack() as stack:
         rig = _Rig(_load(), tmp, "zai", stack)
         rig.seed()
         envelope = {"code": 200, "msg": "ok", "success": True,
-                    "data": {"weekResets": [{
-                        "recordId": 1, "grantType": "DIRECT",
-                        "expireTime": "2026-10-29 00:13:36",
-                        "available": True}]}}
+                    "data": {"weekResets": [{"recordId": 1, "grantType": "DIRECT", "expireTime": "2026-10-29 00:13:36", "available": True}]}}
         Path(rig.resets_cache).write_text(json.dumps({"fetched_at": NOW - STALE_FOR, "data": envelope}), encoding="utf-8")
         rc, entry, errors, _ = rig.entry()
         assert rc == 0 and errors == {}, (rc, errors)
         assert entry["_stale_error"] == ZAI_ERROR, entry
         assert entry["_weekly_resets"]["stale_age"] == STALE_FOR, entry
         assert "_stale_error" not in entry["_weekly_resets"], entry
-        assert [c.args[0] for c in rig.fetch.call_args_list] == [
-            rig.mod.ZAI_URL], rig.fetch.call_args_list
+        assert [c.args[0] for c in rig.fetch.call_args_list] == [rig.mod.ZAI_URL], rig.fetch.call_args_list
 
 
 def test_cached_fetch_reports_an_error_only_for_a_fetch_that_raised(tmp):
@@ -328,10 +313,5 @@ def test_cached_fetch_reports_an_error_only_for_a_fetch_that_raised(tmp):
         raise AssertionError("no cache and no fetch did not raise")
 
 
-def main():
-    return _util.runner(_util.collect(globals()),
-                        tmp_prefix="usagequerystaleerror_")
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_util.runner(_util.collect(globals()), tmp_prefix="usagequerystaleerror_"))
