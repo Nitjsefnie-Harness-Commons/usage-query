@@ -104,9 +104,10 @@ jobs:
         run: |
           if gh api -H "Cache-Control: no-cache" \
                "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG already exists — __version__ was set to a version" >&2
-            echo "that has already shipped. Bump it further, or delete that" >&2
-            echo "tag and its release if it was cut in error." >&2
+            echo "Tag $TAG already exists, so __version__ names a version that" >&2
+            echo "has already shipped. Bump __version__ further. If an earlier run" >&2
+            echo "of this workflow made the tag at this commit, use Re-run failed" >&2
+            echo "jobs on that run." >&2
             exit 1
           fi
           echo "$TAG is free"
@@ -188,7 +189,8 @@ jobs:
         # A rerun of this job alone finds its own tag at $SHA and keeps it
         # (v* tags cannot be deleted); only a 404 means absent.
         run: |
-          ref="$(gh api "repos/$REPO/git/ref/tags/$TAG" \
+          ref="$(gh api -H "Cache-Control: no-cache" \
+            "repos/$REPO/git/ref/tags/$TAG" \
             --jq '"\(.object.type) \(.object.sha)"' 2>&1)" || {
             case "$ref" in
               *"(HTTP 404)"*) ref="" ;;
