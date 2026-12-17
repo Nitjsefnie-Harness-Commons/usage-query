@@ -5,16 +5,18 @@ Rate-limit and quota utilization across Claude Code, Kimi, Codex and z.ai accoun
 ## Install
 
 Not on PyPI. Every release publishes the wheel with a `SHA256SUMS` file beside
-it. Fetching "the newest release" is otherwise a promise about a URL, not about
-the artifact CI built, so check what you download. Each check proves one thing:
+it. A release URL does not by itself show that the file came from this
+repository's CI, so check what you download. Each check proves one thing:
 
 - `sha256sum -c SHA256SUMS`: the download matches the checksum file published
   beside it. Both come from the same release, so this alone proves nothing more.
-- `gh release verify` and `gh release verify-asset`: GitHub's release
-  attestation, so the asset is the one attached to that immutable release, for
-  that tag and commit.
-- `gh attestation verify`: this repository's release workflow built the wheel
-  from the commit the attestation names.
+- `gh release verify`: the release's attestation is valid for its tag, which
+  covers the tag, its commit and the asset digests. `gh release verify-asset`
+  ties one downloaded file to that attestation.
+- `gh attestation verify` with `--signer-workflow`: this repository's release
+  workflow built the wheel from the commit the attestation names, and
+  `--source-ref` ties it to the tag you install. Without `--signer-workflow`
+  it does not prove that.
 
 ```sh
 mkdir usage-query-install && cd usage-query-install
@@ -27,12 +29,13 @@ pip install ./usage_query-1.12.0-py3-none-any.whl
 
 Releases through v1.12.0 carry no build-provenance attestation, so
 `gh attestation verify` finds nothing for them. A later release adds it, and
-its install block gains one step before `pip install`:
+the install block above gains one step before `pip install`:
 
 ```sh
 gh attestation verify usage_query-X.Y.Z-py3-none-any.whl \
   --repo Nitjsefnie-Harness-Commons/usage-query \
-  --signer-workflow Nitjsefnie-Harness-Commons/usage-query/.github/workflows/release.yml
+  --signer-workflow Nitjsefnie-Harness-Commons/usage-query/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z
 ```
 
 The `usage-query` command queries all four providers by default, or one with
