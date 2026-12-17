@@ -222,10 +222,12 @@ carries `stale_age`, the seconds since the full reading it came from: in JSON on
 that `five_hour` or `_scoped` entry, in the table as `(cached Ns)` after the
 window label. Each probe is an inference request, so each one is a model call
 on the account. If it fails or carries no 7d
-header, the last cached reading is served with `_stale_error` naming the 429
+header, the cache file records when, no probe is sent for that account until
+that same five-minute TTL has passed, and meanwhile the last cached reading is
+served with `_stale_error` naming the 429
 (`HTTPError: HTTP Error 429: backing off until <time>` during the backoff), or
-the account reports an error when nothing is cached. The next successful usage
-read clears the backoff.
+the account reports an error when nothing is cached. The backoff still expires
+on its own schedule. The next successful usage read clears the backoff.
 
 When `~/.agent-bundle/scripts/openrouter_key.py` exists, every provider selection
 also runs it as `credits --json` with a timeout. Its returned object appears

@@ -111,7 +111,7 @@ def serve_held(record, data, stale):
 
 def write_backoff(path, cached, account, retry_after=None):
     """Atomically record the next 429 backoff in the cache file, keeping its payload."""
-    record = {k: v for k, v in (cached or {}).items() if k in ("fetched_at", "data")}
+    record = {k: v for k, v in (cached or {}).items() if k in ("fetched_at", "data", "probe_failed_at")}
     try:
         streak = min(max(int(((cached or {}).get("backoff") or {}).get("streak") or 0), 0), 16) + 1
     except (TypeError, ValueError, OverflowError):
@@ -120,6 +120,17 @@ def write_backoff(path, cached, account, retry_after=None):
     record["backoff"] = {"streak": streak, "until": time.time() + delay}
     write(path, record, account)
     return record["backoff"]["until"]
+
+
+def probe_held(record, ttl) -> bool:
+    failed = (record or {}).get("probe_failed_at")
+    return isinstance(failed, (int, float)) and 0 <= time.time() - failed < ttl
+
+
+def write_probe_failed(path, cached, account) -> None:
+    """Record a failed header probe's time over the payload and any backoff."""
+    record = {k: v for k, v in (cached or {}).items() if k in ("fetched_at", "data", "backoff")}
+    write(path, {**record, "probe_failed_at": time.time()}, account)
 
 
 def write_probed(path, cached, probed, account, live=None):

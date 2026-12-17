@@ -844,12 +844,21 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
         return value
     c, data, stale = cache_store.read(cache_path, cache_ttl, account)
     age, stale_error, note = 0, None, cache_store.hold_note(c)
+
+    def probe(record, get_token):
+        if cache_store.probe_held(record, cache_ttl):
+            raise RuntimeError("the last header probe failed within the cache TTL")
+        token = get_token()
+        try:
+            return cache_store.write_probed(
+                cache_path, record, _claude_header_probe(token), same(account),
+                _claude_scoped_probe(token, (record.get("data") or {}).get("limits")))
+        except Exception:
+            cache_store.write_probe_failed(cache_path, record, same(account))
+            raise
     if data is None and note:
         try:
-            token = same(_claude_access_token(cred_path, errors))
-            data = cache_store.write_probed(
-                cache_path, c, _claude_header_probe(token), same(account),
-                _claude_scoped_probe(token, (c.get("data") or {}).get("limits")))
+            data = probe(c, lambda: same(_claude_access_token(cred_path, errors)))
         except _ClaudeSwitched:
             raise
         except Exception as exc:
@@ -880,10 +889,7 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
                 if getattr(e, "code", None) == 429 and isinstance(e, urllib.error.HTTPError):
                     cache_store.write_backoff(cache_path, c, same(account), cache_store.retry_after_header(e))
                     try:
-                        backed = cache_store.read(cache_path, cache_ttl, account)[0]
-                        data = cache_store.write_probed(
-                            cache_path, backed, _claude_header_probe(token), same(account),
-                            _claude_scoped_probe(token, (backed.get("data") or {}).get("limits")))
+                        data = probe(cache_store.read(cache_path, cache_ttl, account)[0], lambda: token)
                     except _ClaudeSwitched:
                         raise
                     except Exception:

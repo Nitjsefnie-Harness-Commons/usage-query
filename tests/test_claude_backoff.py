@@ -1,4 +1,4 @@
-"""A 429 keeps later runs off that account's usage endpoint until the backoff expires, doubling to a cap; the header probe still runs."""
+"""A 429 keeps later runs off that account's usage endpoint until the backoff expires, doubling to a cap; the header probe still runs, a failed one at most once a cache TTL."""
 import io
 import json
 import os
@@ -33,17 +33,6 @@ def query(mod, cache, cred, fetch, probe=RuntimeError("no probe"), scoped=None):
         return mod.query_claude(cred, cache), get
 
 
-def test_a_429_backs_off_every_later_fetch_until_it_expires(tmp):
-    mod, cache, cred = rig(tmp, "uq_backoff_hold", cached_age=600)
-    got, get = query(mod, cache, cred, throttled())
-    assert get.call_count == 1 and got["weekly"]["pct"] == 8 and "429" in got["_stale_error"]
-    backoff = json.load(open(cache, encoding="utf-8"))["backoff"]
-    assert backoff["streak"] == 1
-    assert mod.cache_store.BACKOFF_BASE - 5 <= backoff["until"] - time.time() <= mod.cache_store.BACKOFF_BASE
-    got, get = query(mod, cache, cred, AssertionError("fetched inside the backoff"))
-    assert get.call_count == 0 and "backing off" in got["_stale_error"]
-
-
 def test_consecutive_429s_double_the_backoff_up_to_the_cap(tmp):
     mod, cache, cred = rig(tmp, "uq_backoff_double", cached_age=600)
     delays = []
@@ -64,15 +53,27 @@ def test_consecutive_429s_double_the_backoff_up_to_the_cap(tmp):
         assert round(json.load(open(cache, encoding="utf-8"))["backoff"]["until"] - time.time(), -1) == delay, streak
 
 
-def test_a_success_clears_the_backoff(tmp):
-    mod, cache, cred = rig(tmp, "uq_backoff_clear", cached_age=600)
-    query(mod, cache, cred, throttled())
-    record = json.load(open(cache, encoding="utf-8"))
-    record["backoff"]["until"] = 0
-    json.dump(record, open(cache, "w", encoding="utf-8"))
-    got, get = query(mod, cache, cred, lambda *_: PAYLOAD)
-    assert get.call_count == 1 and "_stale_error" not in got
-    assert "backoff" not in json.load(open(cache, encoding="utf-8"))
+def test_a_failed_probe_waits_one_cache_ttl_and_a_success_clears_the_backoff(tmp):
+    mod, cache, cred = rig(tmp, "uq_backoff_probe_failed", cached_age=3600)
+    probe, ttl, hold = mock.Mock(side_effect=throttled()), mod.CLAUDE_ACCOUNT_CACHE_TTL, AssertionError("fetched inside the backoff")
+
+    def step(fetch, change, runs=1):
+        record = json.load(open(cache, encoding="utf-8"))
+        json.dump(record | change(record), open(cache, "w", encoding="utf-8"))
+        for _ in range(runs):
+            got, get = query(mod, cache, cred, fetch, probe=probe)
+        return got, get, json.load(open(cache, encoding="utf-8"))
+    for probes, change in enumerate((lambda r: {"backoff": {"streak": 1, "until": time.time() + 3000}}, lambda r: {"probe_failed_at": r["probe_failed_at"] - ttl}), 1):
+        got, get, record = step(hold, change, runs=3)  # three runs in the backoff send one probe, and one more once it is a TTL old
+        assert (get.call_count, probe.call_count, record["backoff"]["streak"]) == (0, probes, 1) and "backing off" in got["_stale_error"], got
+        assert 3600 <= got["_stale_age"] < 3660 and 3600 <= time.time() - record["fetched_at"] < 3660, (got, record)
+    got, get, record = step(throttled(), lambda r: {"backoff": {**r["backoff"], "until": 0}})  # retried at its expiry, the probe still held
+    assert (get.call_count, probe.call_count, record["backoff"]["streak"], "probe_failed_at" in record, got["weekly"]["pct"]) == (1, 2, 2, True, 8) and "429" in got["_stale_error"], record
+    probe.side_effect = lambda _t: {"seven_day": {"utilization": 49.0, "resets_at": None}}
+    got, get, record = step(hold, lambda r: {"probe_failed_at": r["probe_failed_at"] + ttl})  # a time ahead of the clock holds nothing
+    assert (get.call_count, probe.call_count, got["weekly"]["pct"], "_stale_error" in got, "probe_failed_at" in record) == (0, 3, 49.0, False, False), (got, record)
+    got, get, record = step(lambda *_: PAYLOAD, lambda r: {"fetched_at": 0, "backoff": {**r["backoff"], "until": 0}, "probe_failed_at": time.time()})
+    assert get.call_count == 1 and "_stale_error" not in got and not {"backoff", "probe_failed_at"} & set(record), (got, record)
 
 
 def test_a_throttled_endpoint_is_read_from_the_inference_headers(tmp):
