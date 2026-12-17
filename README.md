@@ -444,7 +444,7 @@ never lower it to turn a build green.
 | `size baseline` | `Nitjsefnie-Actions/size-ratchet`: gates each file's line count against its type's ceiling or its record in `.github/size-baseline.json`, and budgets the `tests/` tree's total; only a `feat` commit may raise that budget. A push to `main` commits the tightened records itself. |
 | `scorecard` | OpenSSF Scorecard on the default branch, weekly (Saturday 02:23 UTC) and on demand, with the result published to code scanning. A trend signal, not a gate. |
 | `tag` | Watches `usage_query_lib/__init__.py`. When `__version__` changes on `main`, a read-only job waits for every other check on that commit, and a job that runs no repository code then creates `v<version>` and dispatches `release`. |
-| `release` | Fires on that tag: runs every suite, builds the wheel, and publishes `SHA256SUMS` beside it. |
+| `release` | Fires on that tag. A read-only job refuses a tag other than `v` + `__version__` and waits for every other check on its commit; a second runs every suite and builds the wheel; a job that runs no repository code writes `SHA256SUMS`, attests the wheel's build provenance and publishes both. |
 
 **There is deliberately no speed gate here**, unlike the dashboard repos.
 pytest cannot run these suites — the tests are plain functions taking
