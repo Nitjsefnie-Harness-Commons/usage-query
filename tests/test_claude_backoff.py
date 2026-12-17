@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import _util
+from test_claude_accounts_lock import switch_error
 
 USAGE_QUERY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "usage_query_lib", "query.py")
 PAYLOAD = {"five_hour": {"utilization": 7, "resets_at": None}, "seven_day": {"utilization": 8, "resets_at": None}}
@@ -45,12 +46,10 @@ def test_consecutive_429s_double_the_backoff_up_to_the_cap(tmp):
         delays.append(round(json.load(open(cache, encoding="utf-8"))["backoff"]["until"] - time.time(), -1))
     base, cap = mod.cache_store.BACKOFF_BASE, mod.cache_store.BACKOFF_CAP
     assert delays == [min(cap, base * 2 ** n) for n in range(6)], delays
-    query(mod, cache, cred, throttled(retry_after=cap * 10))
-    assert json.load(open(cache, encoding="utf-8"))["backoff"]["until"] - time.time() <= cap
-    for streak, delay in ((10 ** 12, cap), (float("inf"), base), ("x", base), (-5, base), (-(10 ** 400), base)):  # huge: no 2 ** (streak - 1); not a number: none
+    for streak, delay, retry_after in ((10 ** 12, cap, None), (float("inf"), base, None), ("x", base, None), (-5, base, None), (-(10 ** 400), base, None), (0, base * 3, base * 3), (0, cap, cap * 10)):  # huge: no 2 ** (streak - 1); not a number: none; a Retry-After past the doubled delay, to the cap
         json.dump({"fetched_at": 0, "data": PAYLOAD, "backoff": {"streak": streak, "until": 0}}, open(cache, "w", encoding="utf-8"))
-        query(mod, cache, cred, throttled())
-        assert round(json.load(open(cache, encoding="utf-8"))["backoff"]["until"] - time.time(), -1) == delay, streak
+        query(mod, cache, cred, throttled(retry_after))
+        assert round(json.load(open(cache, encoding="utf-8"))["backoff"]["until"] - time.time(), -1) == delay, (streak, retry_after)
 
 
 def test_a_failed_probe_waits_one_cache_ttl_and_a_success_clears_the_backoff(tmp):
@@ -74,6 +73,8 @@ def test_a_failed_probe_waits_one_cache_ttl_and_a_success_clears_the_backoff(tmp
     assert (get.call_count, probe.call_count, got["weekly"]["pct"], "_stale_error" in got, "probe_failed_at" in record) == (0, 3, 49.0, False, False), (got, record)
     got, get, record = step(lambda *_: PAYLOAD, lambda r: {"fetched_at": 0, "backoff": {**r["backoff"], "until": 0}, "probe_failed_at": time.time()})
     assert get.call_count == 1 and "_stale_error" not in got and not {"backoff", "probe_failed_at"} & set(record), (got, record)
+    json.dump({"backoff": {"streak": 1, "until": time.time() + 300}}, open(cache, "w", encoding="utf-8"))  # nothing cached: a failed probe raises the hold
+    assert "backing off" in switch_error(query, mod, cache, cred, hold, probe=throttled())
 
 
 def test_a_lost_limits_list_is_read_from_the_same_accounts_other_cache_or_marked_unread(tmp):
@@ -134,19 +135,20 @@ def test_a_row_the_header_reading_did_not_refresh_carries_its_own_age(tmp):
     assert "stale_age" not in got["_scoped"][0] and "stale_age" not in got["five_hour"], got
 
 
-def test_a_scoped_window_is_read_from_a_request_on_its_own_model(tmp):
+def test_the_header_probes_read_each_window_as_a_percentage_from_a_request_on_its_model(tmp):
     mod = _util.load(USAGE_QUERY, "uq_backoff_scoped_probe")
     asked = []
 
-    def headers(_token, model, *_):
-        asked.append(model)
-        return {"anthropic-ratelimit-unified-7d-utilization": "0.29", "anthropic-ratelimit-unified-7d_oi-utilization": "0.21", "anthropic-ratelimit-unified-7d_oi-reset": "86400"}
+    def urlopen(request, **_):
+        asked.append(request.data and json.loads(request.data)["model"])
+        response = io.BytesIO(json.dumps(listing).encode())
+        response.headers = {"anthropic-ratelimit-unified-5h-utilization": "0.07", "anthropic-ratelimit-unified-7d-utilization": "0.49", "anthropic-ratelimit-unified-7d-reset": "86400", "anthropic-ratelimit-unified-7d_oi-utilization": "0.21", "anthropic-ratelimit-unified-7d_oi-reset": "86400"}
+        return response
     listing = {"data": [{"id": "model-x-2", "display_name": "Vendor ModelX 2"}, {"id": "model-x-1", "display_name": "Vendor ModelX 1"}, {"id": "model-xl-9", "display_name": "Vendor ModelXL 9"}]}
     limits = [{"group": "weekly", "scope": {"model": {"display_name": name}}} for name in ("ModelX", "Absent")] + [{"group": "weekly", "scope": None}]
-    with mock.patch.object(mod.claude_probe, "_open", side_effect=lambda *_: io.BytesIO(json.dumps(listing).encode())), mock.patch.object(mod.claude_probe, "response_headers", side_effect=headers):
-        live = mod._claude_scoped_probe("t", limits)
-    assert asked == ["model-x-2"], asked
-    assert live == {("ModelX", "weekly"): {"percent": 21.0, "resets_at": "1970-01-02T00:00:00Z"}}, live
+    with mock.patch(_util.URLOPEN, side_effect=urlopen):
+        live, probed = mod._claude_scoped_probe("t", limits), mod._claude_header_probe("t")
+    assert ([model for model in asked if model], live, probed) == (["model-x-2", mod.claude_probe.PROBE_MODEL], {("ModelX", "weekly"): {"percent": 21.0, "resets_at": "1970-01-02T00:00:00Z"}}, {"five_hour": {"utilization": 7.0, "resets_at": None}, "seven_day": {"utilization": 49.0, "resets_at": "1970-01-02T00:00:00Z"}}), (asked, live, probed)
 
 
 if __name__ == "__main__":
