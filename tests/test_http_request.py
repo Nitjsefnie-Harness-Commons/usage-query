@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Provider requests end by a total deadline and refuse a body over the byte cap."""
+import errno
 import time
 import socket
 import ssl
@@ -86,9 +87,21 @@ def test_trickled_headers_a_trickled_body_and_a_stalled_lookup_fail_at_the_deadl
                     http.read(response)
             except (TimeoutError, urllib.error.URLError) as error:
                 assert isinstance(getattr(error, "reason", error), TimeoutError), repr(error)
+                assert http.never_sent(error) is (patch is stalled), repr(error)  # only the lookup stalls before the request is sent
             else:
                 raise AssertionError(f"{url}: no timeout")
             assert time.monotonic() - started < BOUND, time.monotonic() - started
+
+
+def test_only_a_failure_before_the_request_was_handed_over_counts_as_never_sent(tmp):
+    del tmp
+    http, unsent = _load(), urllib.error.URLError
+    before = [TimeoutError("timed out"), socket.gaierror(-2, "Name or service not known"), ConnectionRefusedError(111, "Connection refused")]
+    before += [OSError(code, "unreachable") for code in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN)]
+    after = [TimeoutError("The read operation timed out"), unsent(ConnectionResetError(104, "reset")), unsent(OSError(errno.EACCES, "denied")), unsent("network unreachable"), RuntimeError("boom")]
+    after += [urllib.error.HTTPError("https://token.invalid/", 400, "Bad Request", {}, None), unsent(ssl.SSLError("handshake"))]
+    assert [error for error in map(unsent, before) if not http.never_sent(error)] == [], "a failure before sending stayed an error"
+    assert [error for error in after if http.never_sent(error)] == [], "a failure that may have sent the token counts as never sent"
 
 
 if __name__ == "__main__":

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Provider readings, cache fallback and CLI output with a frozen clock and scripted network."""
+import errno
 import io
 import json
 import os
 import sys
 import time
+import urllib.error
 from contextlib import ExitStack, nullcontext, redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,10 +48,7 @@ class _Rig:
         Path(cred).write_text("{}", encoding="utf-8")
         session_reset, weekly_reset = "2026-08-28T15:00:00Z", "2026-09-01T00:00:00Z"
         if provider == "claude":
-            self.cache, self.payload = os.path.join(tmp, "claude.cache"), {
-                "five_hour": {"utilization": 60, "resets_at": session_reset},
-                "seven_day": {"utilization": 8, "resets_at": None},
-                "limits": [{"scope": {"surface": "API"}, "group": "weekly", "percent": 75, "resets_at": weekly_reset}]}
+            self.cache, self.payload = os.path.join(tmp, "claude.cache"), {"five_hour": {"utilization": 60, "resets_at": session_reset}, "seven_day": {"utilization": 8, "resets_at": None}, "limits": [{"scope": {"surface": "API"}, "group": "weekly", "percent": 75, "resets_at": weekly_reset}]}
             self.target = "_get_retry"
             self.ttl = mod.CLAUDE_ACCOUNT_CACHE_TTL
             stack.enter_context(mock.patch.object(mod, "CLAUDE_CRED", cred))
@@ -57,8 +56,7 @@ class _Rig:
             stack.enter_context(mock.patch.object(mod, "_claude_access_token", return_value="token"))
         elif provider == "kimi":
             block = {"limit": "100", "remaining": "40", "resetTime": session_reset}
-            self.cache, self.payload = os.path.join(tmp, "kimi.cache"), {
-                "limits": [{"window": {"duration": 300, "timeUnit": "MINUTE"}, "detail": block}], "usage": dict(block, remaining="25", resetTime=weekly_reset)}
+            self.cache, self.payload = os.path.join(tmp, "kimi.cache"), {"limits": [{"window": {"duration": 300, "timeUnit": "MINUTE"}, "detail": block}], "usage": dict(block, remaining="25", resetTime=weekly_reset)}
             self.target = "_get"
             stack.enter_context(mock.patch.object(mod, "KIMI_CRED", cred))
             stack.enter_context(mock.patch.object(mod, "KIMI_CACHE", self.cache))
@@ -97,8 +95,7 @@ class _Rig:
         Path(self.cache).write_text(json.dumps({"fetched_at": NOW - age, "data": self.payload} if record is None else record), encoding="utf-8")
 
     def unusable(self):
-        return [{"fetched_at": at, "data": self.payload} for at in (NOW + 86400, float("inf"), float("-inf"), float("nan"), 10 ** 400, None, "0")] + [
-            {"fetched_at": NOW - 1, "data": [self.payload]}, [self.payload], {"fetched_at": NOW - 1, "data": self.payload, "account": "another"}]
+        return [{"fetched_at": at, "data": self.payload} for at in (NOW + 86400, float("inf"), float("-inf"), float("nan"), 10 ** 400, None, "0")] + [{"fetched_at": NOW - 1, "data": [self.payload]}, [self.payload], {"fetched_at": NOW - 1, "data": self.payload, "account": "another"}]
 
     def succeed(self):
         self.outcome = self.payload
@@ -282,6 +279,34 @@ def test_claude_lock_timeout_and_pending_swap_fallbacks_carry_no_error(tmp):
             assert cell == f"Claude (cached {STALE_FOR}s)", (name, cell)
             assert "refresh failed" not in text, (name, text)
             assert rig.fetch.call_count == 0, (name, rig.fetch.call_args_list)
+
+
+def test_a_claude_or_kimi_refresh_serves_the_cache_only_when_it_never_reached_the_token_endpoint(tmp):
+    expired = {"claude": {"claudeAiOauth": {"accessToken": "at-old", "refreshToken": "rt-old", "expiresAt": 0}}, "kimi": {"access_token": "at-old", "refresh_token": "rt-old", "expires_at": 0}}
+    unreachable = urllib.error.URLError(OSError(errno.ENETUNREACH, "Network is unreachable"))
+    sent = (TimeoutError("The read operation timed out"), urllib.error.HTTPError("https://token.invalid/", 400, "Bad Request", {}, None))
+    for n, (provider, failure) in enumerate([(p, f) for p in expired for f in (unreachable, urllib.error.URLError(TimeoutError("timed out")), *sent)]):
+        home = os.path.join(tmp, str(n))
+        os.makedirs(home)
+        with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), ExitStack() as stack:
+            mod = _load()
+            name = f"_{provider}_access_token"
+            refresh = getattr(mod, name)
+            rig = _Rig(mod, home, provider, stack)
+            for patch in (mock.patch.object(mod, name, refresh), mock.patch(_util.URLOPEN, side_effect=failure), mock.patch.object(mod, "_kimi_client_id", return_value="public-client")):
+                stack.enter_context(patch)
+            Path(home, provider + "-cred.json").write_text(json.dumps(expired[provider]), encoding="utf-8")
+            for seeded in (False, True):
+                if seeded:
+                    rig.seed()
+                rc, raw, _ = rig.main("--json")
+                got = json.loads(raw)
+                if seeded and failure not in sent:
+                    assert rc == 0 and got["errors"] == {}, (provider, failure, got)
+                    assert got["usage"][provider]["_stale_age"] == STALE_FOR and got["usage"][provider]["_stale_error"] == f"URLError: {failure}", (provider, got)
+                else:
+                    assert rc == 1 and list(got["errors"]) == [provider] and got["usage"] == {}, (provider, failure, seeded, got)
+            assert rig.fetch.call_count == 0, rig.fetch.call_args_list
 
 
 def test_zai_reset_list_read_without_live_carries_no_stale_error(tmp):

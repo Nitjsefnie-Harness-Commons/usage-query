@@ -35,7 +35,15 @@ unknown or conflicting flag (argparse's usage error), otherwise 1 whenever
 A reading under `usage` served from an old cache carries `_stale_age`, the
 cache's age in seconds, and, when this run tried to refresh it and failed,
 `_stale_error`, that failure as `<ExceptionType>: <message>`; every provider
-does this. The table marks such an account `(cached Ns)` or
+does this for a failed usage request. A failed Kimi token refresh, or a Claude
+one outside a 429 backoff, serves the cache this way only when its request
+never reached the token endpoint: name resolution failed, the connection was
+refused, the network or host was unreachable or down, or the request deadline
+passed before the request was handed over. Every other refresh failure (an HTTP
+error such as Kimi's `invalid_grant`, a timeout or other failure once the
+request was sent, a missing refresh token) is reported under `errors` even with
+a cache, so a refresh token that may have been spent stays visible. The table
+marks such an account `(cached Ns)` or
 `(cached Ns; refresh failed: <error>)`. Outside a 429 backoff, Claude serves
 its cache with `_stale_age` alone when a pending swap, or Claude Code's
 refresh lock or the accounts lock still held at its wait, stopped the query
