@@ -42,8 +42,7 @@ def _entry(record_id, expire, available=True):
 def _reset_envelope(week, five_hour=()):
     """The /api/biz/customer-package-reset/list shape, synthetic ids only.
     Timestamps are UTC+8 wall-clock strings, as the endpoint sends them."""
-    return {"code": 200, "msg": "Operation successful", "success": True, "data": {
-        "customerId": 1234, "targetType": "PERSONAL", "organizationId": None, "projectId": None, "lastFiveHourResetTime": None, "lastWeekResetTime": "2026-08-22 00:15:42", "fiveHourResets": list(five_hour), "weekResets": list(week)}}
+    return {"code": 200, "msg": "Operation successful", "success": True, "data": {"customerId": 1234, "targetType": "PERSONAL", "organizationId": None, "projectId": None, "lastFiveHourResetTime": None, "lastWeekResetTime": "2026-08-22 00:15:42", "fiveHourResets": list(five_hour), "weekResets": list(week)}}
 
 
 def _local(wall):
@@ -81,8 +80,7 @@ def _query(mod, tmp, resets, argv=None, resets_cache=None, quota_cache=None):
     key_file = os.path.join(tmp, "api-key")
     Path(key_file).write_text("k" * 49 + "\n", encoding="utf-8")
     endpoints = _Endpoints(mod, resets)
-    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", quota_cache or os.path.join(tmp, "quota.json")), \
-            mock.patch.object(mod, "ZAI_RESETS_CACHE", resets_cache or os.path.join(tmp, "resets.json")), mock.patch.object(mod, "_get_retry", side_effect=endpoints), _frozen_clock(mod, NOW):
+    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", quota_cache or os.path.join(tmp, "quota.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", resets_cache or os.path.join(tmp, "resets.json")), mock.patch.object(mod, "_get_retry", side_effect=endpoints), _frozen_clock(mod, NOW):
         if argv is None:
             return mod.query_zai(), endpoints
         out = io.StringIO()
@@ -93,8 +91,7 @@ def _query(mod, tmp, resets, argv=None, resets_cache=None, quota_cache=None):
 
 
 def _weekly_line(text):
-    return next(line for line in text.splitlines()
-                if line.startswith(" ") and " 7d " in f" {line} ")
+    return next(line for line in text.splitlines() if line.startswith(" ") and " 7d " in f" {line} ")
 
 
 def test_available_weekly_resets_are_counted_with_the_earliest_expiry(tmp):
@@ -117,14 +114,10 @@ def test_available_weekly_resets_are_counted_with_the_earliest_expiry(tmp):
 
 def test_the_7d_row_names_the_available_weekly_resets(tmp):
     mod = _load()
-    resets = _reset_envelope(
-        [_entry(2, "2026-10-29 00:13:36"), _entry(3, "2026-10-20 08:00:00")],
-        five_hour=[_entry(9, "2026-09-01 00:00:00")])
+    resets = _reset_envelope([_entry(2, "2026-10-29 00:13:36"), _entry(3, "2026-10-20 08:00:00")], five_hour=[_entry(9, "2026-09-01 00:00:00")])
     text, _ = _query(mod, tmp, resets, argv=["--zai"])
     line = _weekly_line(text)
-    assert line.endswith(
-        "2 banked resets available (earliest expires "
-        f"{_local('2026-10-20 08:00:00')}, in 52d12h)"), line
+    assert line.endswith("2 banked resets available (earliest expires " f"{_local('2026-10-20 08:00:00')}, in 52d12h)"), line
     # Weekly only: an available five-hour reset is never counted or named.
     assert text.count("available") == 1, text
 
@@ -158,8 +151,7 @@ def test_mixed_availability_counts_and_dates_only_the_available_ones(tmp):
     ])
     out, _ = _query(mod, tmp, resets)
     assert out["_weekly_resets"]["available"] == 2
-    assert out["_weekly_resets"]["earliest_expires_at"].startswith(
-        _local("2026-10-21 10:00:00"))
+    assert out["_weekly_resets"]["earliest_expires_at"].startswith(_local("2026-10-21 10:00:00"))
 
 
 def test_zero_available_is_reported_in_json_and_omitted_from_the_table(tmp):
@@ -167,13 +159,9 @@ def test_zero_available_is_reported_in_json_and_omitted_from_the_table(tmp):
     human view stays as quiet as before, while JSON still says 0, so a script
     can tell 'none left' from 'could not ask'."""
     mod = _load()
-    resets = _reset_envelope(
-        [_entry(2, "2026-10-29 00:13:36", available=False)],
-        five_hour=[_entry(9, "2026-09-01 00:00:00")])
+    resets = _reset_envelope([_entry(2, "2026-10-29 00:13:36", available=False)], five_hour=[_entry(9, "2026-09-01 00:00:00")])
     out, _ = _query(mod, tmp, resets)
-    assert out["_weekly_resets"] == {"available": 0,
-                                     "earliest_expires_at": None,
-                                     "earliest_expires_in": None}
+    assert out["_weekly_resets"] == {"available": 0, "earliest_expires_at": None, "earliest_expires_in": None}
     assert "banked_resets" not in out
     text, _ = _query(mod, tmp, resets, argv=["--zai"])
     assert "reset" not in _weekly_line(text)
@@ -187,17 +175,14 @@ def _quota_only_output(mod, tmp, failure, name):
     os.makedirs(sub)
     out, endpoints = _query(mod, sub, failure)
     assert endpoints.urls() == [mod.ZAI_URL, mod.ZAI_RESETS_URL], name
-    text, _ = _query(mod, sub, failure, argv=["--zai"],
-                     resets_cache=os.path.join(sub, "resets2.json"),
-                     quota_cache=os.path.join(sub, "quota2.json"))
+    text, _ = _query(mod, sub, failure, argv=["--zai"], resets_cache=os.path.join(sub, "resets2.json"), quota_cache=os.path.join(sub, "quota2.json"))
     assert not os.path.exists(os.path.join(sub, "resets.json")), name
     return out, text
 
 
 def test_a_failed_reset_list_leaves_the_quota_rows_exactly_as_before(tmp):
     mod = _load()
-    baseline_out, baseline_text = _quota_only_output(
-        mod, tmp, RuntimeError("stand-in for the pre-feature path"), "base")
+    baseline_out, baseline_text = _quota_only_output(mod, tmp, RuntimeError("stand-in for the pre-feature path"), "base")
     # The quota-only baseline is the pre-feature shape and table.
     assert set(baseline_out) == QUOTA_ONLY_KEYS, set(baseline_out)
     assert "resets available" not in baseline_text
@@ -206,17 +191,7 @@ def test_a_failed_reset_list_leaves_the_quota_rows_exactly_as_before(tmp):
     del no_week["data"]["weekResets"]
     week_not_list = _reset_envelope([])
     week_not_list["data"]["weekResets"] = {"recordId": 1}
-    failures = {
-        "http": urllib.error.HTTPError(mod.ZAI_RESETS_URL, 500, "boom",
-                                       None, None),
-        "timeout": TimeoutError("timed out"),
-        "code": dict(_reset_envelope([_entry(2, "2026-10-29 00:13:36")]),
-                     code=1001, msg="Authorization failure"),
-        "no_data": {"code": 200, "msg": "ok", "data": None},
-        "no_week_key": no_week,
-        "week_not_list": week_not_list,
-        "not_an_object": ["weekResets"],
-    }
+    failures = {"http": urllib.error.HTTPError(mod.ZAI_RESETS_URL, 500, "boom", None, None), "timeout": TimeoutError("timed out"), "code": dict(_reset_envelope([_entry(2, "2026-10-29 00:13:36")]), code=1001, msg="Authorization failure"), "no_data": {"code": 200, "msg": "ok", "data": None}, "no_week_key": no_week, "week_not_list": week_not_list, "not_an_object": ["weekResets"]}
     for name, failure in failures.items():
         out, text = _quota_only_output(mod, tmp, failure, name)
         assert set(out) == QUOTA_ONLY_KEYS, (name, set(out))
@@ -232,8 +207,7 @@ def test_a_failed_reset_fetch_keeps_the_last_good_list(tmp):
     good = _reset_envelope([_entry(2, "2026-10-29 00:13:36")])
     written = time.time() - 600
     Path(cache).write_text(json.dumps({"fetched_at": written, "data": good}), encoding="utf-8")
-    failure = urllib.error.HTTPError(mod.ZAI_RESETS_URL, 502, "bad gateway",
-                                     None, None)
+    failure = urllib.error.HTTPError(mod.ZAI_RESETS_URL, 502, "bad gateway", None, None)
     out, endpoints = _query(mod, tmp, failure)
     assert mod.ZAI_RESETS_URL in endpoints.urls()
     assert out["_weekly_resets"]["available"] == 1
@@ -268,12 +242,7 @@ def test_a_quota_served_stale_does_not_wait_on_the_reset_list(tmp):
         urls.append(url)
         raise TimeoutError("timed out")
 
-    with _zai_sources(mod, files=(key_file,)), \
-            mock.patch.object(mod, "ZAI_CACHE", quota_cache), \
-            mock.patch.object(mod, "ZAI_RESETS_CACHE",
-                              os.path.join(tmp, "resets.json")), \
-            mock.patch.object(mod, "_get_retry", side_effect=unreachable), \
-            _frozen_clock(mod, NOW):
+    with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", quota_cache), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "resets.json")), mock.patch.object(mod, "_get_retry", side_effect=unreachable), _frozen_clock(mod, NOW):
         out = mod.query_zai()
     assert urls == [mod.ZAI_URL]
     assert out["_stale_age"] >= 595
@@ -295,8 +264,7 @@ def test_the_resets_annotation_follows_an_over_pace_flag(tmp):
     # right-justified across every provider's rows, so a long note there
     # would push every other row's OVER PACE out to its width.
     assert rows[0][6] == "OVER PACE (on pace in 2d)"
-    assert rows[0][7] == ("2 banked resets available (earliest expires "
-                          "2026-10-20 02:00, in 52d)")
+    assert rows[0][7] == ("2 banked resets available (earliest expires 2026-10-20 02:00, in 52d)")
 
 
 def test_three_runs_on_a_fresh_quota_cache_ask_for_the_list_once(tmp):
@@ -375,9 +343,7 @@ def test_other_providers_rows_keep_their_width(tmp):
         noted = _other_lines(mod, _zai_result(mod, with_resets=True))
     assert noted == bare, (noted, bare)
 
-    for moment in (datetime(2026, 9, 29, 16, 30, tzinfo=timezone.utc),
-                   datetime(2026, 9, 29, 7, 0, tzinfo=timezone.utc),
-                   datetime(2026, 9, 29, 5, 0, tzinfo=timezone.utc)):
+    for moment in (datetime(2026, 9, 29, 16, 30, tzinfo=timezone.utc), datetime(2026, 9, 29, 7, 0, tzinfo=timezone.utc), datetime(2026, 9, 29, 5, 0, tzinfo=timezone.utc)):
         with _frozen_clock(mod, moment):
             new = _other_lines(mod, _zai_result(mod, with_resets=True))
             for label in ORIGIN_CAMPAIGN_LABELS:
@@ -387,13 +353,11 @@ def test_other_providers_rows_keep_their_width(tmp):
                 old = _other_lines(mod, origin)
                 for new_line, old_line in zip(new, old):
                     assert new_line.split() == old_line.split(), moment
-                    assert len(new_line) <= len(old_line), (
-                        moment, new_line, old_line)
+                    assert len(new_line) <= len(old_line), (moment, new_line, old_line)
 
 
 def main():
-    return _util.runner(_util.collect(globals()),
-                        tmp_prefix="usagequeryweeklyresets_")
+    return _util.runner(_util.collect(globals()), tmp_prefix="usagequeryweeklyresets_")
 
 
 if __name__ == "__main__":
