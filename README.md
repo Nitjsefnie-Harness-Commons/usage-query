@@ -125,8 +125,9 @@ lock at that deadline still tries for the accounts lock file once. Release
 removes the accounts lock file only while it still carries the owner nonce this
 run wrote, and a lock directory only while it is the one this run created:
 each touch of a held directory (on taking it, then every 5 seconds) sets its
-modification time to a whole even second 2 to 4 seconds back, which every
-filesystem stores exactly and which is older than any directory made since, so
+modification time to a whole even second 3 to 5 seconds back, which every
+filesystem stores exactly (FAT keeps only even seconds) and which is older than
+any directory made since, even by a filesystem clock up to a second behind, so
 a directory another holder makes again after a reclaim, even at the same inode,
 is neither touched nor removed. A lock already gone is no error. A lock this run made but could not finish taking
 (its owner nonce could not be written, or one of Claude Code's directories was
