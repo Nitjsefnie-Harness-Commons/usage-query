@@ -53,12 +53,13 @@ def _head(status, length):
 
 
 def test_a_body_reads_whole_up_to_the_cap_and_one_byte_over_is_refused_unread_past_it(tmp):
-    del tmp
     http = _load()
-    assert os.path.samefile(http.__file__, _util.script("http_request.py")) and http.MAX_BODY == 1048576 and issubclass(http.BodyTooLarge, ValueError), "not this checkout's http_request, or its cap changed"
-    loads, real = [], ssl.SSLContext.load_default_certs
-    for tls, scheme in ((None, mock.patch.object(ssl.SSLContext, "load_default_certs", lambda context, *args: loads.append(context) or real(context, *args))), (_TLS_SERVER, mock.patch.object(http, "_tls_context", lambda: _TLS_CLIENT))):
-        with scheme:
+    assert os.path.samefile(http.__file__, _util.script("http_request.py")), "not this checkout's http_request"
+    assert http.MAX_BODY == 1048576 and issubclass(http.BodyTooLarge, ValueError), "the cap or its exception type changed"
+    loads, counted = [], mock.patch.object(ssl.SSLContext, "load_default_certs", lambda context, *args, real=ssl.SSLContext.load_default_certs: loads.append(context) or real(context, *args))
+    psk = mock.patch.object(http, "_tls_context", lambda: _TLS_CLIENT)
+    for tls, patch in ((None, counted), (_TLS_SERVER, psk)):
+        with patch:
             with _server(_head("200 OK", http.MAX_BODY) + b"a" * http.MAX_BODY, tls=tls) as url, http.urlopen(url, timeout=5) as response:
                 assert http.read(response) == b"a" * http.MAX_BODY
             for status, extra in (("200 OK", 1), ("500 Internal Server Error", 100)):
@@ -71,14 +72,14 @@ def test_a_body_reads_whole_up_to_the_cap_and_one_byte_over_is_refused_unread_pa
                         http.read(response)
                         raise AssertionError(f"{url} {status}: an over-cap body was read")
                     assert inner.length == extra - 1, (url, status, inner.length)
-            with _server(_head("302 Found", http.MAX_BODY + 100) + b"a" * (http.MAX_BODY + 100), tls=tls) as url, suppress(http.BodyTooLarge):
+            with _server(_head("302 Found", http.MAX_BODY + 100) + b"a" * (http.MAX_BODY + 100), tls=tls) as url, mock.patch.object(http.urllib.request.HTTPRedirectHandler, "http_error_302", autospec=True, side_effect=http.urllib.request.HTTPRedirectHandler.http_error_302) as redirect, suppress(http.BodyTooLarge):
                 http.urlopen(url, timeout=5)  # urllib reads a redirect's body before following it
                 raise AssertionError(f"{url}: a redirect's over-cap body was read")
+            assert redirect.call_args.args[2].isclosed(), f"{url}: the refused redirect body left its response open"  # args: handler, request, response
     assert len(loads) <= 1, f"the default TLS context was built {len(loads)} times for 4 requests"
 
 
 def test_a_stalled_lookup_and_a_trickled_handshake_headers_or_body_fail_at_the_deadline(tmp):
-    del tmp
     http = _load()
     stalled = mock.patch.object(http.socket, "getaddrinfo", side_effect=lambda *_: time.sleep(BOUND + 1) or [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 9))])
     lax_connect = mock.patch.object(socket.socket, "connect", lambda sock, target, real=socket.socket.connect: real(sock, target) or sock.settimeout(BOUND))  # only the handshake's own share of the deadline can end it in time
@@ -92,11 +93,10 @@ def test_a_stalled_lookup_and_a_trickled_handshake_headers_or_body_fail_at_the_d
                     http.read(response)
                 raise AssertionError(f"{case} {url}: no timeout")
             except (TimeoutError, urllib.error.URLError) as error:  # the lookup and the handshake come before sending
-                assert isinstance(getattr(error, "reason", error), TimeoutError) and http.never_sent(error) is (patch is not read_deadline_only) and time.monotonic() - started < BOUND, f"{case} {url} after {time.monotonic() - started:.2f} s: {''.join(traceback.format_exception(error))}"
+                assert (elapsed := time.monotonic() - started) < BOUND and isinstance(getattr(error, "reason", error), TimeoutError) and http.never_sent(error) is (patch is not read_deadline_only), f"{case} {url} after {elapsed:.2f} s: {''.join(traceback.format_exception(error))}"
 
 
 def test_only_a_failure_before_the_request_was_handed_over_counts_as_never_sent(tmp):
-    del tmp
     http, unsent = _load(), urllib.error.URLError
     before = [TimeoutError("timed out"), socket.gaierror(-2, "Name or service not known"), ConnectionRefusedError(111, "Connection refused"), *(OSError(code, "unreachable") for code in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN))]
     after = [TimeoutError("The read operation timed out"), unsent(ConnectionResetError(104, "reset")), unsent(OSError(errno.EACCES, "denied")), unsent("network unreachable"), RuntimeError("boom"), urllib.error.HTTPError("https://token.invalid/", 400, "Bad Request", {}, None), unsent(ssl.SSLError("handshake"))]
