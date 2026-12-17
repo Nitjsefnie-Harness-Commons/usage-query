@@ -259,18 +259,7 @@ def test_swap_between_marker_and_credential_read_cannot_misidentify_pair(tmp):
 
 @contextmanager
 def held_by_process(lock):
-    source = (
-        "import os, sys, time\n"
-        "path = sys.argv[1]\n"
-        "fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)\n"
-        "with os.fdopen(fd, 'w') as stream:\n"
-        "    stream.write(f'{os.getpid()} {time.time()}\\n')\n"
-        "try:\n"
-        "    print('locked', flush=True)\n"
-        "    sys.stdin.readline()\n"
-        "finally:\n"
-        "    os.remove(path)\n"
-    )
+    source = "import os, sys, time\npath = sys.argv[1]\nfd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)\nwith os.fdopen(fd, 'w') as stream:\n    stream.write(f'{os.getpid()} {time.time()}\\n')\ntry:\n    print('locked', flush=True)\n    sys.stdin.readline()\nfinally:\n    os.remove(path)\n"
     with subprocess.Popen([sys.executable, "-c", source, str(lock)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
         try:
             assert child.stdout.readline().strip() == "locked"
