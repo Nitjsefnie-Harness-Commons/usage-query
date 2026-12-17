@@ -55,8 +55,7 @@ class SingleUseEndpoint:
             if token in self.valid:
                 self.valid.discard(token)
                 return _FakeResponse(self.rotated)
-        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {},
-                                     io.BytesIO(b'{"error": "invalid_grant"}'))
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(b'{"error": "invalid_grant"}'))
 
     def sleep_hook(self, real_sleep):
         def sleep(seconds):
@@ -102,14 +101,9 @@ def json_token(req):
 def test_kimi_contenders_spend_the_refresh_token_once(tmp):
     mod = _util.load(USAGE_QUERY, "usage_query_kimi_race")
     mod.KIMI_CRED = os.path.join(tmp, "kimi-code.json")
-    _write_kimi_cred(mod.KIMI_CRED, {"access_token": "access-old", "refresh_token": "refresh-old",
-                                     "expires_at": time.time() - 60})
-    endpoint = SingleUseEndpoint("refresh-old", {"access_token": "access-new",
-                                                 "refresh_token": "refresh-new",
-                                                 "expires_in": 900}, form_token)
-    with mock.patch("urllib.request.urlopen", side_effect=endpoint), \
-            mock.patch.object(mod, "_kimi_client_id", return_value="public-client"), \
-            mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
+    _write_kimi_cred(mod.KIMI_CRED, {"access_token": "access-old", "refresh_token": "refresh-old", "expires_at": time.time() - 60})
+    endpoint = SingleUseEndpoint("refresh-old", {"access_token": "access-new", "refresh_token": "refresh-new", "expires_in": 900}, form_token)
+    with mock.patch("urllib.request.urlopen", side_effect=endpoint), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
         results, errors = contend(mod._kimi_access_token)
     assert errors == [], errors
     assert results == ["access-new", "access-new"], results
@@ -124,18 +118,14 @@ def test_codex_contenders_spend_the_refresh_token_once(tmp):
     mod.CODEX_AUTH = os.path.join(tmp, "auth.json")
     _write_codex_auth(mod.CODEX_AUTH, -60)
     rotated = _fake_jwt(time.time() + 86400)
-    endpoint = SingleUseEndpoint("refresh-token-old", {"access_token": rotated,
-                                                       "refresh_token": "refresh-token-new"},
-                                 json_token)
+    endpoint = SingleUseEndpoint("refresh-token-old", {"access_token": rotated, "refresh_token": "refresh-token-new"}, json_token)
     used = []
 
     def get(url, headers):
         used.append(headers["Authorization"])
         return _wham_payload()
 
-    with mock.patch("urllib.request.urlopen", side_effect=endpoint), \
-            mock.patch.object(mod, "_get_retry", side_effect=get), \
-            mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
+    with mock.patch("urllib.request.urlopen", side_effect=endpoint), mock.patch.object(mod, "_get_retry", side_effect=get), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
         results, errors = contend(mod._codex_rate_limits)
     assert errors == [], errors
     assert len(results) == 2
@@ -147,9 +137,7 @@ def test_codex_contenders_spend_the_refresh_token_once(tmp):
 
 
 def claude_endpoint(check=None):
-    return SingleUseEndpoint("beta-token-refresh", {"access_token": "beta-new",
-                                                    "refresh_token": "beta-refresh-new",
-                                                    "expires_in": 3600}, json_token, check)
+    return SingleUseEndpoint("beta-token-refresh", {"access_token": "beta-new", "refresh_token": "beta-refresh-new", "expires_in": 3600}, json_token, check)
 
 
 def test_claude_stash_contenders_spend_the_refresh_token_once(tmp):
@@ -172,9 +160,7 @@ def test_claude_stash_contenders_spend_the_refresh_token_once(tmp):
             both_stale.wait(WAIT)
             return real_route(*args)
 
-        with mock.patch("urllib.request.urlopen", side_effect=endpoint), \
-                mock.patch.object(mod, "_claude_refresh_stash", side_effect=route), \
-                mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
+        with mock.patch("urllib.request.urlopen", side_effect=endpoint), mock.patch.object(mod, "_claude_refresh_stash", side_effect=route), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
             results, errors = contend(lambda: mod._claude_access_token(stash, {}))
         assert errors == [], errors
         assert results == ["beta-new", "beta-new"], results
@@ -203,15 +189,13 @@ def test_a_kimi_refresh_lock_keeps_its_mtime_fresh_across_the_request(tmp):
     mod.KIMI_CRED = os.path.join(tmp, "kimi-code.json")
     mod.LOCK_HEARTBEAT = 0.01
     lock = mod.KIMI_CRED + ".usage-query.lock"
-    _write_kimi_cred(mod.KIMI_CRED, {"access_token": "a", "refresh_token": "r",
-                                     "expires_at": time.time() - 60})
+    _write_kimi_cred(mod.KIMI_CRED, {"access_token": "a", "refresh_token": "r", "expires_at": time.time() - 60})
 
     def slow_endpoint(req, timeout=None):
         assert aged_then_touched(lock), "held lock aged toward reclaim"
         return _FakeResponse({"access_token": "a2", "refresh_token": "r2", "expires_in": 900})
 
-    with mock.patch("urllib.request.urlopen", side_effect=slow_endpoint), \
-            mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
+    with mock.patch("urllib.request.urlopen", side_effect=slow_endpoint), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
         assert mod._kimi_access_token() == "a2"
     assert not os.path.exists(lock)
 
@@ -238,8 +222,7 @@ def claude_code_locks(mod):
     return config / ".oauth_refresh.lock", Path(os.path.realpath(config) + ".lock")
 
 
-LIVE_REFRESH = {"live-token-refresh": {"access_token": "new-access",
-                                       "refresh_token": "new-refresh", "expires_in": 3600}}
+LIVE_REFRESH = {"live-token-refresh": {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}}
 
 
 def posting(http, check):
@@ -374,8 +357,7 @@ def test_an_unusable_legacy_lock_is_skipped_as_claude_code_skips_it(tmp):
         def held():
             assert current.is_dir() and not legacy.exists()
 
-        with posting(http, held), mock.patch.object(mod.os, "mkdir", side_effect=mkdir), \
-                mock.patch.object(mod.time, "sleep", side_effect=AssertionError("waited on an unusable legacy lock")):
+        with posting(http, held), mock.patch.object(mod.os, "mkdir", side_effect=mkdir), mock.patch.object(mod.time, "sleep", side_effect=AssertionError("waited on an unusable legacy lock")):
             assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
         assert http.calls == [("refresh", "live-token-refresh")]
         assert not current.exists()
@@ -392,8 +374,7 @@ def test_a_held_claude_code_lock_times_out_without_a_refresh(tmp):
         def sleep(seconds):
             clock[0] += seconds
 
-        with mock.patch.object(mod.time, "monotonic", side_effect=lambda: clock[0]), \
-                mock.patch.object(mod.time, "sleep", side_effect=sleep):
+        with mock.patch.object(mod.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(mod.time, "sleep", side_effect=sleep):
             try:
                 mod._claude_access_token(mod.CLAUDE_CRED, {})
             except TimeoutError as exc:
@@ -553,8 +534,7 @@ def test_live_write_saves_to_the_stash_when_a_newer_pair_is_stored(tmp):
         assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "other-login-refresh"
         stash = json.loads((accounts / "alpha.json").read_text(encoding="utf-8"))["claudeAiOauth"]
         assert stash["refreshToken"] == "new-refresh", stash
-        assert log_lines(accounts) == [("alpha", fp("live-token-refresh"), os.path.normpath(accounts / "alpha.json"),
-                                        "ok rt_new=" + fp("new-refresh"))]
+        assert log_lines(accounts) == [("alpha", fp("live-token-refresh"), os.path.normpath(accounts / "alpha.json"), "ok rt_new=" + fp("new-refresh"))]
 
 
 def test_live_write_is_skipped_and_logged_when_no_stash_knows_the_account(tmp):
@@ -570,8 +550,7 @@ def test_live_write_is_skipped_and_logged_when_no_stash_knows_the_account(tmp):
             assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
         assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "other-login-refresh"
         assert not (accounts / "alpha.json").exists()
-        assert log_lines(accounts) == [("?", fp("live-token-refresh"), os.path.normpath(mod.CLAUDE_CRED),
-                                        "write_skipped_newer rt_new=" + fp("new-refresh"))]
+        assert log_lines(accounts) == [("?", fp("live-token-refresh"), os.path.normpath(mod.CLAUDE_CRED), "write_skipped_newer rt_new=" + fp("new-refresh"))]
 
 
 def test_live_write_proceeds_when_the_stored_refresh_token_is_empty(tmp):
@@ -651,9 +630,7 @@ def test_the_unlocked_fallback_refuses_what_the_locked_write_refuses(tmp):
 
             monotonic, sleep = fake_clock()
             errors = {}
-            with posting(http, during_post), \
-                    mock.patch.object(mod.time, "monotonic", side_effect=monotonic), \
-                    mock.patch.object(mod.time, "sleep", side_effect=sleep):
+            with posting(http, during_post), mock.patch.object(mod.time, "monotonic", side_effect=monotonic), mock.patch.object(mod.time, "sleep", side_effect=sleep):
                 assert mod._claude_access_token(mod.CLAUDE_CRED, errors) == "new-access"
             assert monotonic() >= mod.CLAUDE_STORAGE_LOCK_WAIT, case
             if case == "newer":
@@ -672,9 +649,7 @@ def test_a_storage_lock_timeout_after_the_post_still_saves_the_rotated_pair(tmp)
         storage = Path(mod.CLAUDE_CRED).parent / ".storage-write.lock"
         monotonic, sleep = fake_clock()
         errors = {}
-        with posting(http, storage.mkdir), \
-                mock.patch.object(mod.time, "monotonic", side_effect=monotonic), \
-                mock.patch.object(mod.time, "sleep", side_effect=sleep):
+        with posting(http, storage.mkdir), mock.patch.object(mod.time, "monotonic", side_effect=monotonic), mock.patch.object(mod.time, "sleep", side_effect=sleep):
             assert mod._claude_access_token(mod.CLAUDE_CRED, errors) == "new-access"
         assert monotonic() >= mod.CLAUDE_STORAGE_LOCK_WAIT, "never waited for the storage lock"
         assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "new-refresh", "the rotated pair was lost"
@@ -686,13 +661,11 @@ def test_a_storage_lock_timeout_after_the_post_still_saves_the_rotated_pair(tmp)
 def test_a_response_read_timeout_stays_an_account_error(tmp):
     # A read timeout after the request was sent may have spent the token: it
     # is no lock timeout, so it is reported, not hidden behind the cache.
-    payload = {"five_hour": {"utilization": 7, "resets_at": None},
-               "seven_day": {"utilization": 8, "resets_at": None}}
+    payload = {"five_hour": {"utilization": 7, "resets_at": None}, "seven_day": {"utilization": 8, "resets_at": None}}
     with setup(tmp, {}, {"live-token-refresh": TimeoutError("The read operation timed out")}) as (mod, accounts, _):
         install(accounts)
         credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
-        Path(mod.CACHE).write_text(json.dumps({"fetched_at": time.time() - 600, "data": payload}),
-                                   encoding="utf-8")
+        Path(mod.CACHE).write_text(json.dumps({"fetched_at": time.time() - 600, "data": payload}), encoding="utf-8")
         try:
             got = mod.query_claude(errors={})
         except TimeoutError as exc:
@@ -713,8 +686,7 @@ def test_live_write_waits_for_claude_codes_storage_lock_and_rereads(tmp):
         with sleeping:
             worker, out = started(lambda: mod._claude_access_token(mod.CLAUDE_CRED, {}))
             assert waited.wait(WAIT), "the live write did not wait on the storage lock"
-            assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "live-token-refresh", \
-                "wrote while Claude Code held its storage lock"
+            assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "live-token-refresh", "wrote while Claude Code held its storage lock"
             data = live_oauth(mod)
             data["mcpOAuth"] = {"saved": "under its lock"}
             Path(mod.CLAUDE_CRED).write_text(json.dumps(data), encoding="utf-8")
@@ -749,8 +721,7 @@ def test_a_swap_cannot_hand_a_live_refreshs_token_to_a_stash_refresh(tmp):
                 swapper["thread"], swapper["out"] = started(swap_then_refresh_stash)
 
         endpoint.check = on_post
-        with mock.patch("urllib.request.urlopen", side_effect=endpoint), \
-                mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
+        with mock.patch("urllib.request.urlopen", side_effect=endpoint), mock.patch.object(mod.time, "sleep", side_effect=endpoint.sleep_hook(time.sleep)):
             live, live_out = started(lambda: mod._claude_access_token(mod.CLAUDE_CRED, {}))
             live.join(WAIT * 3)
             swapper["thread"].join(WAIT * 3)
@@ -789,16 +760,14 @@ def fake_clock():
 
 
 def test_a_lock_timeout_serves_the_last_reading_labelled_stale(tmp):
-    payload = {"five_hour": {"utilization": 7, "resets_at": None},
-               "seven_day": {"utilization": 8, "resets_at": None}}
+    payload = {"five_hour": {"utilization": 7, "resets_at": None}, "seven_day": {"utilization": 8, "resets_at": None}}
     for held in ("claude-code", "accounts"):
         home = os.path.join(tmp, held)
         os.makedirs(home)
         with setup(home, {}, {}) as (mod, accounts, http):
             install(accounts)
             credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
-            Path(mod.CACHE).write_text(json.dumps({"fetched_at": time.time() - 600, "data": payload}),
-                                       encoding="utf-8")
+            Path(mod.CACHE).write_text(json.dumps({"fetched_at": time.time() - 600, "data": payload}), encoding="utf-8")
             monotonic, sleep = fake_clock()
             with contextlib.ExitStack() as stack:
                 if held == "claude-code":

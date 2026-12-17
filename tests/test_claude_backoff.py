@@ -10,10 +10,8 @@ from unittest import mock
 
 import _util
 
-USAGE_QUERY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                           "usage_query_lib", "query.py")
-PAYLOAD = {"five_hour": {"utilization": 7, "resets_at": None},
-           "seven_day": {"utilization": 8, "resets_at": None}}
+USAGE_QUERY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "usage_query_lib", "query.py")
+PAYLOAD = {"five_hour": {"utilization": 7, "resets_at": None}, "seven_day": {"utilization": 8, "resets_at": None}}
 
 
 def rig(tmp, name, cached_age):
@@ -31,10 +29,7 @@ def throttled(retry_after=None):
 
 
 def query(mod, cache, cred, fetch, probe=RuntimeError("no probe"), scoped=None):
-    with mock.patch.object(mod, "_claude_access_token", return_value="t"), \
-            mock.patch.object(mod, "_claude_header_probe", side_effect=probe), \
-            mock.patch.object(mod, "_claude_scoped_probe", return_value=scoped or {}), \
-            mock.patch.object(mod, "_get_retry", side_effect=fetch) as get:
+    with mock.patch.object(mod, "_claude_access_token", return_value="t"), mock.patch.object(mod, "_claude_header_probe", side_effect=probe), mock.patch.object(mod, "_claude_scoped_probe", return_value=scoped or {}), mock.patch.object(mod, "_get_retry", side_effect=fetch) as get:
         return mod.query_claude(cred, cache), get
 
 
@@ -90,17 +85,14 @@ def test_a_throttled_endpoint_is_read_from_the_inference_headers(tmp):
     record["fetched_at"] = 0  # past the TTL, still inside the backoff
     json.dump(record, open(cache, "w", encoding="utf-8"))
     probed["seven_day"]["utilization"] = 51.0
-    got, get = query(mod, cache, cred, AssertionError("fetched inside the backoff"),
-                     probe=lambda _t: probed)
+    got, get = query(mod, cache, cred, AssertionError("fetched inside the backoff"), probe=lambda _t: probed)
     assert get.call_count == 0 and got["weekly"]["pct"] == 51.0 and "_stale_error" not in got
 
 
 def test_a_row_the_header_reading_did_not_refresh_carries_its_own_age(tmp):
     mod, cache, cred = rig(tmp, "uq_backoff_scoped", cached_age=600)
     record = json.load(open(cache, encoding="utf-8"))
-    record["data"] = {**PAYLOAD, "limits": [
-        {"group": "weekly", "scope": {"model": {"display_name": name}}, "percent": 40, "resets_at": None}
-        for name in ("ModelX", "ModelY")]}
+    record["data"] = {**PAYLOAD, "limits": [{"group": "weekly", "scope": {"model": {"display_name": name}}, "percent": 40, "resets_at": None} for name in ("ModelX", "ModelY")]}
     json.dump(record, open(cache, "w", encoding="utf-8"))
     probed = {"seven_day": {"utilization": 85.0, "resets_at": None}}
     live = {("ModelX", "weekly"): {"percent": 60.0, "resets_at": None}}
@@ -127,16 +119,10 @@ def test_a_scoped_window_is_read_from_a_request_on_its_own_model(tmp):
 
     def headers(_token, model, *_):
         asked.append(model)
-        return {"anthropic-ratelimit-unified-7d-utilization": "0.29",
-                "anthropic-ratelimit-unified-7d_oi-utilization": "0.21",
-                "anthropic-ratelimit-unified-7d_oi-reset": "86400"}
-    listing = {"data": [{"id": "model-x-2", "display_name": "Vendor ModelX 2"},
-                        {"id": "model-x-1", "display_name": "Vendor ModelX 1"},
-                        {"id": "model-xl-9", "display_name": "Vendor ModelXL 9"}]}
-    limits = [{"group": "weekly", "scope": {"model": {"display_name": name}}}
-              for name in ("ModelX", "Absent")] + [{"group": "weekly", "scope": None}]
-    with mock.patch.object(mod.claude_probe, "_open", side_effect=lambda *_: io.StringIO(json.dumps(listing))), \
-            mock.patch.object(mod.claude_probe, "response_headers", side_effect=headers):
+        return {"anthropic-ratelimit-unified-7d-utilization": "0.29", "anthropic-ratelimit-unified-7d_oi-utilization": "0.21", "anthropic-ratelimit-unified-7d_oi-reset": "86400"}
+    listing = {"data": [{"id": "model-x-2", "display_name": "Vendor ModelX 2"}, {"id": "model-x-1", "display_name": "Vendor ModelX 1"}, {"id": "model-xl-9", "display_name": "Vendor ModelXL 9"}]}
+    limits = [{"group": "weekly", "scope": {"model": {"display_name": name}}} for name in ("ModelX", "Absent")] + [{"group": "weekly", "scope": None}]
+    with mock.patch.object(mod.claude_probe, "_open", side_effect=lambda *_: io.StringIO(json.dumps(listing))), mock.patch.object(mod.claude_probe, "response_headers", side_effect=headers):
         live = mod._claude_scoped_probe("t", limits)
     assert asked == ["model-x-2"], asked
     assert live == {("ModelX", "weekly"): {"percent": 21.0, "resets_at": "1970-01-02T00:00:00Z"}}, live
