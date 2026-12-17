@@ -89,11 +89,11 @@ def test_a_release_leaves_a_lock_reclaimed_from_under_it(tmp):
             os.remove(lock)
             if not gone:
                 Path(lock).write_text("2 0 switcher\n", encoding="utf-8")
-        with mod._claude_storage_write_lock():
-            os.mkdir(f"{storage}.{gone}")  # made while ours exists, so another directory takes its place
-            os.rmdir(storage)
+        with mock.patch.object(mod.locks, "LOCK_HEARTBEAT", 0.01), mod._claude_storage_write_lock():
+            os.rmdir(storage)  # Claude Code's reclaim: on ext4 its new directory gets our freed inode
             if not gone:
-                os.rename(f"{storage}.{gone}", storage)
+                os.mkdir(storage)
+                time.sleep(0.1)  # heartbeats pass while the other holder has it
         assert (os.path.exists(lock), os.path.isdir(storage)) == (not gone, not gone), gone
     assert Path(lock).read_text(encoding="utf-8") == "2 0 switcher\n"
 
