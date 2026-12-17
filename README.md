@@ -5,13 +5,34 @@ Rate-limit and quota utilization across Claude Code, Kimi, Codex and z.ai accoun
 ## Install
 
 Not on PyPI. Every release publishes the wheel with a `SHA256SUMS` file beside
-it, and checking against it is the point: fetching "the newest release" is
-otherwise a promise about a URL, not about the artifact CI built.
+it. Fetching "the newest release" is otherwise a promise about a URL, not about
+the artifact CI built, so check what you download. Each check proves one thing:
+
+- `sha256sum -c SHA256SUMS`: the download matches the checksum file published
+  beside it. Both come from the same release, so this alone proves nothing more.
+- `gh release verify` and `gh release verify-asset`: GitHub's release
+  attestation, so the asset is the one attached to that immutable release, for
+  that tag and commit.
+- `gh attestation verify`: this repository's release workflow built the wheel
+  from the commit the attestation names.
 
 ```sh
-gh release download v1.11.0 --repo Nitjsefnie-Harness-Commons/usage-query
+mkdir usage-query-install && cd usage-query-install
+gh release download v1.12.0 --repo Nitjsefnie-Harness-Commons/usage-query
+gh release verify-asset v1.12.0 usage_query-1.12.0-py3-none-any.whl \
+  --repo Nitjsefnie-Harness-Commons/usage-query
 sha256sum -c SHA256SUMS
-pip install ./usage_query-1.11.0-py3-none-any.whl
+pip install ./usage_query-1.12.0-py3-none-any.whl
+```
+
+Releases through v1.12.0 carry no build-provenance attestation, so
+`gh attestation verify` finds nothing for them. A later release adds it, and
+its install block gains one step before `pip install`:
+
+```sh
+gh attestation verify usage_query-X.Y.Z-py3-none-any.whl \
+  --repo Nitjsefnie-Harness-Commons/usage-query \
+  --signer-workflow Nitjsefnie-Harness-Commons/usage-query/.github/workflows/release.yml
 ```
 
 The `usage-query` command queries all four providers by default, or one with
