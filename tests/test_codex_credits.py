@@ -46,7 +46,7 @@ def test_credits_report_a_finite_balance_or_null(tmp):
     out = _result(mod, _spent_payload())
     assert out["weekly"]["pct"] == 100
     assert out["credits"] == {"has_credits": True, "unlimited": False, "overage_limit_reached": False, "spend_control_reached": False, "balance": 62378.5917775, "approx_local_messages": [15595, 81092], "approx_cloud_messages": [2495, 15595], "usable": True}, out["credits"]
-    for raw, expected in ((_CREDITS["balance"], 62378.5917775), ("NaN", None), ("1e999", None), ("-Infinity", None), ("unavailable", None)):
+    for raw, expected in ((_CREDITS["balance"], 62378.5917775), ("NaN", None), ("1e999", None), ("-Infinity", None), ("unavailable", None), (10 ** 400, None)):
         codex = _result(mod, _spent_payload(balance=raw))
         data = json.loads(_main_text(mod, codex=codex, argv=("--json",)))
         block = data["usage"]["codex"]["credits"]

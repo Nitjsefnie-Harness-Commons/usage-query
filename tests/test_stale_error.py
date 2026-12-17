@@ -214,6 +214,24 @@ def test_non_finite_cached_windows_are_provider_errors(tmp):
     _each(tmp, check)
 
 
+def test_a_window_without_a_percentage_reads_0_percent(tmp):
+    def check(rig):
+        data = rig.payload
+        if rig.provider == "claude":
+            del data["limits"][0]["percent"]
+        elif rig.provider == "kimi":
+            data["usage"] = {"limit": "0", "resetTime": None}
+        elif rig.provider == "codex":
+            del data["rateLimits"]["primary"]["usedPercent"]
+        else:
+            del data["data"]["limits"][0]["percentage"]
+        rig.seed(0)
+        rc, entry, errors, _ = rig.entry()
+        window = entry["_scoped"][0] if rig.provider == "claude" else entry["weekly" if rig.provider == "kimi" else "five_hour"]
+        assert rc == 0 and errors == {} and window["pct"] == 0, (errors, window)
+    _each(tmp, check)
+
+
 def test_an_over_cap_body_falls_back_to_the_cache_as_a_malformed_one_does(tmp):
     mod = _load()
     real_get, cap, bodies = mod._get, mod.http_request.MAX_BODY, []
