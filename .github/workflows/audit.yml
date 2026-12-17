@@ -22,7 +22,7 @@ jobs:
       - name: Audit dependencies
         uses: Nitjsefnie-Actions/dependency-audit@afd328c7470f02cf263f735066b78982739f24dd # v1.1.2
         with:
-          manifests: 'requirements-dev.txt requirements-test.txt'
+          manifests: 'requirements*.txt'
           pip-audit-requirements: 'requirements-pip-audit.txt'
           python-version: '3.15'
           only-binary: 'false'
