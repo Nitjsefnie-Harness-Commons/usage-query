@@ -14,6 +14,10 @@ def swap_pending(path) -> bool:
     return isinstance(state, dict) and "pending" in state
 
 
+def stash_cache(directory, name):
+    return os.path.join(directory, f".{name}.usage-cache")
+
+
 def live_marker(directory):
     """Read a safe live marker independently of stash existence."""
     marker = os.path.join(directory, "live")
