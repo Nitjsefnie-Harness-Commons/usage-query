@@ -24,8 +24,7 @@ USAGE_QUERY = os.path.join(_util.SCRIPTS, "query.py")
 MOMENT = datetime(2026, 8, 28, 12, 0, tzinfo=timezone.utc)
 NOW = MOMENT.timestamp()
 STALE_FOR = 5000
-# What the z.ai API answers for an account without a Coding Plan, as one site
-# observed it; main() renders the raised error under `errors` the same way.
+# What the z.ai API answers for an account without a Coding Plan, as one site observed it; main() renders the raised error under `errors` the same way.
 ZAI_NO_PLAN = {"code": 500, "msg": "当前用户不存在coding plan", "success": False}
 ZAI_ERROR = "RuntimeError: z.ai quota API error: 当前用户不存在coding plan"
 PROVIDERS = ("claude", "kimi", "codex", "zai")

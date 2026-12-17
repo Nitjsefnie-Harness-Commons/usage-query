@@ -22,8 +22,7 @@ from test_zai_weekly_resets import (  # noqa: E402
     _entry, _local, _query, _reset_envelope)
 
 
-# Codex's expiry below (2026-10-29 19:56 UTC) read from this moment, so the
-# assertions can name a fixed duration.
+# Codex's expiry below (2026-10-29 19:56 UTC) read from this moment, so the assertions can name a fixed duration.
 FROZEN = datetime(2026, 9, 30, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -91,8 +90,7 @@ def test_identical_annotation_for_a_zai_block_and_a_codex_block(tmp):
     at = "2026-10-29 19:56" + mod._TZ_NOTE
     zai = mod._table_rows("z.ai", _zai_result(mod) | {"_weekly_resets": {"available": 2, "earliest_expires_at": at, "earliest_expires_in": "29d1h"}})
     codex = mod._table_rows("Codex", {"five_hour": {"pct": 10.0, "pace_pct": 50.0, "recover_in": None, "resets_at": "r", "resets_in": "1h"}, "weekly": {"pct": 73.0, "pace_pct": 58.0, "recover_in": "1d1h", "resets_at": "r", "resets_in": "2d23h"}, "_reset_credits_available": 2, "_reset_credits": [{"id": "c1", "title": "Full reset", "expires_at": at, "expires_in": "29d1h"}]})
-    # z.ai's annotation rides the 7d weekly row; Codex's rides the first
-    # whole-account row, the one carrying the account name. Identical text.
+    # z.ai's annotation rides the 7d weekly row; Codex's rides the first whole-account row, the one carrying the account name. Identical text.
     assert zai[1][7] == codex[0][7] == ("2 banked resets available (earliest expires 2026-10-29 19:56, in 29d1h)")
     assert zai[0][7] == ""  # the 5h row carries no annotation
     assert codex[1][7] == ""  # and no other row carries it either
@@ -135,8 +133,7 @@ def test_banked_resets_json_carries_both_providers(tmp):
     assert usage["codex"]["banked_resets"] == {"available": 1, "earliest_expires_at": usage["codex"]["_reset_credits"][0]["expires_at"], "earliest_expires_in": usage["codex"]["_reset_credits"][0]["expires_in"], "windows": ["five_hour", "weekly"]}
     assert usage["codex"]["_reset_credits_available"] == 1
     assert usage["codex"]["_reset_credits"][0]["title"] == "Full reset"
-    # The mocked z.ai result bypasses query_zai, so its public key is absent
-    # here; the real pipeline adds it, and the next test proves that.
+    # The mocked z.ai result bypasses query_zai, so its public key is absent here; the real pipeline adds it, and the next test proves that.
     assert usage["zai"]["_weekly_resets"]["available"] == 4 and "banked_resets" not in usage["zai"]
 
 

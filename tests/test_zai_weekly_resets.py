@@ -23,8 +23,7 @@ from test_usage_query_behavior import (  # noqa: E402
 
 
 USAGE_QUERY = os.path.join(_util.SCRIPTS, "query.py")
-# The keys query_zai returned before the reset list existed. A failed reset
-# fetch must hand back exactly this shape.
+# The keys query_zai returned before the reset list existed. A failed reset fetch must hand back exactly this shape.
 QUOTA_ONLY_KEYS = {"five_hour", "weekly", "_scoped", "_plan_type", "_billing"}
 # Inside the quota envelope's weekly window (resets 2026-09-01 12:00 UTC).
 NOW = datetime(2026, 8, 28, 12, 0, tzinfo=timezone.utc)
@@ -231,9 +230,7 @@ def test_the_resets_annotation_follows_an_over_pace_flag(tmp):
     del tmp
     mod = _load()
     rows = mod._table_rows("z.ai", {"weekly": {"pct": 90.0, "pace_pct": 50.0, "recover_in": "2d", "resets_at": "r", "resets_in": "1d"}, "_weekly_resets": {"available": 2, "earliest_expires_at": "2026-10-20 02:00" + mod._TZ_NOTE, "earliest_expires_in": "52d"}})
-    # Its own trailing column, not joined into the flag: the flag column is
-    # right-justified across every provider's rows, so a long note there
-    # would push every other row's OVER PACE out to its width.
+    # Its own trailing column, not joined into the flag: the flag column is right-justified across every provider's rows, so a long note there would push every other row's OVER PACE out to its width.
     assert rows[0][6] == "OVER PACE (on pace in 2d)"
     assert rows[0][7] == ("2 banked resets available (earliest expires 2026-10-20 02:00, in 52d)")
 
@@ -260,8 +257,7 @@ def test_three_runs_on_a_fresh_quota_cache_ask_for_the_list_once(tmp):
     assert urls == [], urls
 
 
-# origin/main's campaign labels (1.4.1), the widest the window column has
-# been; the short form must never exceed them.
+# origin/main's campaign labels (1.4.1), the widest the window column has been; the short form must never exceed them.
 ORIGIN_CAMPAIGN_LABELS = ("off-peak 0.5x · GLM-5.3-Flash campaign 2x quota until 09:00 UTC+8", "off-peak 0.5x · GLM-5.3-Flash campaign 2x quota from 23:00 UTC+8")
 
 

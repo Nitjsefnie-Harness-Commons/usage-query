@@ -161,8 +161,7 @@ def test_version_flag_prints_the_tool_version_without_querying(tmp):
             mod.main(["--version"])
         except SystemExit as exc:
             assert exc.code == 0
-    # The number is read from the module, not pinned: a release bump has
-    # nothing to say about this test, and pinning it made every bump fail here.
+    # The number is read from the module, not pinned: a release bump has nothing to say about this test, and pinning it made every bump fail here.
     assert output.getvalue().strip() == f"usage_query {mod.__version__}"
 
 
@@ -261,8 +260,7 @@ def test_zai_key_resolution_follows_the_spawn_launchers(tmp):
     with _zai_sources(mod, cred=cred):
         assert mod._zai_cred() == "from-auth-json"
 
-    # An empty override file is not a key: fall through, do not authenticate
-    # with "".
+    # An empty override file is not a key: fall through, do not authenticate with "".
     Path(override).write_text("   \n", encoding="utf-8")
     with _zai_sources(mod, files=files, cred=cred):
         assert mod._zai_cred() == "from-shipped-copy"
@@ -354,8 +352,7 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
     assert active["ends_at"] == "2026-09-04T09:00:00+08:00"
     assert mod._zai_billing_status(datetime(2026, 10, 7, 15, 30, tzinfo=timezone.utc))["campaign"]["ends_at"] == "2026-10-08T09:00:00+08:00"
 
-    # Inside the campaign period but between windows: the next start names
-    # tonight's 23:00.
+    # Inside the campaign period but between windows: the next start names tonight's 23:00.
     for moment, starts in [
         (datetime(2026, 9, 3, 14, 59, 59, tzinfo=timezone.utc),
          "2026-09-03T23:00:00+08:00"),   # 22:59:59 on the first campaign date
@@ -369,8 +366,7 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
         assert status["ends_in"] is None, moment.isoformat()
     assert campaign(datetime(2026, 9, 4, 1, 0, tzinfo=timezone.utc))["starts_in"] == "14h00m"
 
-    # Past the last window the campaign is simply over; before the first
-    # window it has not begun. In both, nothing may surface in any note.
+    # Past the last window the campaign is simply over; before the first window it has not begun. In both, nothing may surface in any note.
     for moment in [datetime(2026, 10, 8, 1, 0, tzinfo=timezone.utc), datetime(2026, 9, 2, 15, 30, tzinfo=timezone.utc), datetime(2026, 9, 2, 10, 0, tzinfo=timezone.utc)]:
         quiet = campaign(moment)
         assert quiet["active"] is False, moment.isoformat()
@@ -378,8 +374,7 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
         assert quiet["starts_in"] is None and quiet["ends_in"] is None, moment.isoformat()
         assert quiet["offer_ends_at"] == "2026-10-08T09:00:00+08:00"
 
-    # Quota doubling is not a billing rate: the multiplier under an active
-    # window stays whatever the peak/off-peak clock says.
+    # Quota doubling is not a billing rate: the multiplier under an active window stays whatever the peak/off-peak clock says.
     night = mod._zai_billing_status(datetime(2026, 9, 3, 16, 59, 59, tzinfo=timezone.utc))
     assert night["campaign"]["active"] is True
     assert night["multiplier"] == 0.5
@@ -388,11 +383,9 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
 def test_zai_notes_append_the_campaign_only_inside_its_period(tmp):
     del tmp
     mod = _load()
-    # Active window: the compact label and the full billing line both carry
-    # the doubling, with the current window's end.
+    # Active window: the compact label and the full billing line both carry the doubling, with the current window's end.
     with _frozen_clock(mod, datetime(2026, 9, 3, 16, 30, tzinfo=timezone.utc)):
-        # The window label carries the short form; the full clause is
-        # said once, on the billing line.
+        # The window label carries the short form; the full clause is said once, on the billing line.
         assert mod._zai_peak_note() == ("off-peak 0.5x · GLM-5.3-Flash 2x active, ends in 8h30m")
         billing = mod._zai_billing_status()
         note = mod._zai_billing_note(billing)
@@ -412,8 +405,7 @@ def test_zai_notes_append_the_campaign_only_inside_its_period(tmp):
         assert mod._zai_peak_note() == "off-peak 0.5x"
         assert "GLM-5.3-Flash" not in mod._zai_billing_note(mod._zai_billing_status())
 
-    # Outside the campaign period both notes are exactly what earlier
-    # versions printed - byte-identical, promotion machinery invisible.
+    # Outside the campaign period both notes are exactly what earlier versions printed - byte-identical, promotion machinery invisible.
     with _frozen_clock(mod, datetime(2026, 10, 12, 7, 0, tzinfo=timezone.utc)):
         assert mod._zai_peak_note() == "peak 1x"
         assert mod._zai_billing_note(mod._zai_billing_status()) == ("z.ai billing: peak 1x now; peak Mon-Fri 14:00-18:00 UTC+8; off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun; next off-peak starts 2026-10-12 18:00 UTC+8 (in 3h00m).")
@@ -428,8 +420,7 @@ def test_zai_billing_note_names_the_promotion_while_in_force(tmp):
     byte-identical to what 1.3.1 printed."""
     del tmp
     mod = _load()
-    # 2026-09-28 15:00 UTC+8: inside the promotion, inside the campaign
-    # period between nightly windows, next real peak past the promotion.
+    # 2026-09-28 15:00 UTC+8: inside the promotion, inside the campaign period between nightly windows, next real peak past the promotion.
     moment = datetime(2026, 9, 28, 7, 0, tzinfo=timezone.utc)
     status = mod._zai_billing_status(moment)
     assert status["promotion"] == {"name": "all-day off-peak promotion", "active": True, "ends_at": "2026-10-08T00:00:00+08:00"}
@@ -447,8 +438,7 @@ def test_zai_billing_line_carries_the_campaign_next_window_form_in_full(tmp):
     the billing line ends with the next-window clause, spelled out whole."""
     del tmp
     mod = _load()
-    # 2026-09-04 09:00 UTC+8, a Friday: the window just ended, tonight's
-    # starts at 23:00, and the promotion has not begun.
+    # 2026-09-04 09:00 UTC+8, a Friday: the window just ended, tonight's starts at 23:00, and the promotion has not begun.
     status = mod._zai_billing_status(datetime(2026, 9, 4, 1, 0, tzinfo=timezone.utc))
     assert status["promotion"]["active"] is False
     assert mod._zai_billing_note(status) == ("z.ai billing: off-peak 0.5x now; peak Mon-Fri 14:00-18:00 UTC+8; off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun; next peak starts 2026-09-04 14:00 UTC+8 (in 5h00m); " + _campaign_clause(date(2026, 9, 4), "next window in 14h00m") + ".")
@@ -516,15 +506,13 @@ def test_zai_campaign_window_honours_a_start_minute_off_the_hour(tmp):
     def campaign(moment):
         return mod._zai_billing_status(moment)["campaign"]
 
-    # 23:45 UTC+8 on a campaign night: inside a window that began 23:30 and
-    # ends at the unchanged end minute, 09:00, the next morning.
+    # 23:45 UTC+8 on a campaign night: inside a window that began 23:30 and ends at the unchanged end minute, 09:00, the next morning.
     with mock.patch.object(mod, "ZAI_CAMPAIGN_START_MIN", 23 * 60 + 30):
         active = campaign(datetime(2026, 9, 21, 23, 45, tzinfo=mod.ZAI_TZ))
     assert active["active"] is True
     assert active["ends_at"] == "2026-09-22T09:00:00+08:00"
 
-    # 23:15 on that same night: before the shifted start, so not live - and
-    # the upcoming window names tonight's 23:30, not 23:00.
+    # 23:15 on that same night: before the shifted start, so not live - and the upcoming window names tonight's 23:30, not 23:00.
     with mock.patch.object(mod, "ZAI_CAMPAIGN_START_MIN", 23 * 60 + 30):
         between = campaign(datetime(2026, 9, 21, 23, 15, tzinfo=mod.ZAI_TZ))
     assert between["active"] is False
