@@ -367,13 +367,13 @@ def test_every_entry_keeps_scoped_limits_and_cache_notes_and_an_inactive_row_sho
         install(accounts)
         window = {"pct": 10.0, "resets_at": "reset", "resets_in": "1h", "pace_pct": 20.0, "recover_in": None}
         live = mod._ClaudeReading(["alpha", None], {"five_hour": window, "weekly": window, "_scoped": [{"label": "7d:scoped", **window}], "_stale_age": 60})
-        notes = {"_stale_age": 600, "_stale_error": "HTTPError: HTTP Error 429: Too Many Requests"}
+        notes = {"_stale_age": 600, "_stale_error": "HTTPError: HTTP Error 429: Too Many Requests", "_scoped_unread": "HTTPError: HTTP Error 429: backing off until 12:00:00"}
         with mock.patch.object(mod, "query_claude", side_effect=lambda *args, **_: {"weekly": window, **notes, "_fetched_at": 1} if args else live):
             rc, _, _, got = run_json(mod)
             text = run(mod)[1]
         assert rc == 0 and got["usage"]["claude"] == live
         assert got["claude_accounts"] == {"alpha": {"live": True, **live}, "beta": {"live": False, "weekly": window, **notes}}, got
-        assert "Claude beta (cached 600s; refresh failed: HTTPError: HTTP Error 429: Too Many Requests)  7d " in text, text
+        assert "Claude beta (cached 600s; refresh failed: HTTPError: HTTP Error 429: Too Many Requests; per-model caps not read: HTTPError: HTTP Error 429: backing off until 12:00:00)  7d " in text, text
         assert http.calls == []
 
 

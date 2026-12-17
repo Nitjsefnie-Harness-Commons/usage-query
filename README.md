@@ -87,9 +87,10 @@ through its stash path and `.<name>.usage-cache`. When the live query itself
 failed, including when the switch landed inside it, the live name gets no entry
 and no `claude:<name>` error; `errors.claude` names the failure. Each account also retains
 the reading's optional `_scoped` list, in the same shape as
-`usage.claude._scoped`, and its `_stale_age` and `_stale_error`, so an inactive
-account served from an old cache is marked in its table row as the live one is;
-a reading without one of these omits that key.
+`usage.claude._scoped`, and its `_stale_age`, `_stale_error` and
+`_scoped_unread` (described below), so an inactive account served from an old cache, or
+one whose model-scoped limits went unread, is marked in its table row as the live
+one is; a reading without one of these omits that key.
 Inactive accounts use
 their stash's token, refreshing stale credentials atomically into that same
 account's current credential file with mode `0600`. Every Claude refresh holds
@@ -209,27 +210,42 @@ backoff in that account's usage cache file: 300 seconds for the first 429
 since the last successful usage read, doubling with each further one up to
 3600 seconds, or the response's `Retry-After` seconds when longer (still capped
 at 3600). Until it expires this command does not ask the usage endpoint for
-that account. Instead, right after the 429 and on every run during the backoff
-whose cache holds no reading or one older than its five-minute TTL, it sends
+that account. Instead it reads the account's windows from an inference request,
+right after the 429 and on a later run in the backoff whose cache holds no
+reading or one older than its five-minute TTL: it sends
 `POST https://api.anthropic.com/v1/messages` with the account's OAuth access
-token, model `claude-haiku-5-5` (`claude_probe.PROBE_MODEL`) and `max_tokens` 1, and
-takes the 5h and 7d windows from the response's
-`anthropic-ratelimit-unified-5h-utilization`, `-5h-reset`,
-`-7d-utilization` and `-7d-reset` headers. A model-scoped limit of the last
-cached payload is read the same way from a second request on its own model, the
-newest one `GET https://api.anthropic.com/v1/models` lists under the scope's
-name, whose response alone carries that window (`-7d_<suffix>-utilization` and
-`-7d_<suffix>-reset`). A row neither request refreshed keeps its last value and
-carries `stale_age`, the seconds since the full reading it came from: in JSON on
-that `five_hour` or `_scoped` entry, in the table as `(cached Ns)` after the
-window label. Each probe is an inference request, so each one is a model call
-on the account. If it fails or carries no 7d
-header, the cache file records when, no probe is sent for that account until
-that same five-minute TTL has passed, and meanwhile the last cached reading is
+token, model `claude-haiku-5-5` (`claude_probe.PROBE_MODEL`) and `max_tokens` 1,
+and takes the 5h and 7d windows from the response's
+`anthropic-ratelimit-unified-5h-utilization`, `-5h-reset`, `-7d-utilization`
+and `-7d-reset` headers. Each probe is an inference request, so each one is a
+model call on the account. When a probe fails or its response carries no 7d
+header, the cache file records the time, and no probe is sent for that account
+until the same five-minute TTL has passed. Meanwhile the last cached reading is
 served with `_stale_error` naming the 429
 (`HTTPError: HTTP Error 429: backing off until <time>` during the backoff), or
 the account reports an error when nothing is cached. The backoff still expires
-on its own schedule. The next successful usage read clears the backoff.
+on its own schedule, and the next successful usage read clears it.
+
+A model-scoped limit in the account's cached `limits[]` list is read the same
+way, from a second request on its own model: the newest one
+`GET https://api.anthropic.com/v1/models` lists under the scope's name, whose
+response alone carries that window (`-7d_<suffix>-utilization` and
+`-7d_<suffix>-reset`). When the account's own cache file holds no `limits[]`
+list, the list comes from the other cache kept for the same account (the live
+account's `.<name>.usage-cache`, or for the stash the `live` marker names, the
+live cache), and only from a record written for that same account; the account's
+own cache file keeps the list from then on. A row neither request refreshed
+keeps its last value and carries `stale_age`, the seconds since the full reading
+it came from: in JSON on that `five_hour` or `_scoped` entry, in the table as
+`(cached Ns)` after the window label. When neither cache holds a `limits[]`
+list during a backoff, the account's model-scoped rows cannot be read, and the
+reading carries `_scoped_unread`, the backoff note
+(`HTTPError: HTTP Error 429: backing off until <time>`), in `usage.claude` and in
+that account's `claude_accounts` entry; in the table the account's name carries
+`per-model caps not read: <reason>` in its parentheses, after any cached-age
+note, as in `Claude (per-model caps not read: <reason>)`. An account whose last
+full reading listed no model-scoped limit still has its list cached and shows no
+marker.
 
 When `~/.agent-bundle/scripts/openrouter_key.py` exists, every provider selection
 also runs it as `credits --json` with a timeout. Its returned object appears

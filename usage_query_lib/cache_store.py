@@ -133,6 +133,18 @@ def write_probe_failed(path, cached, account) -> None:
     write(path, {**record, "probe_failed_at": time.time()}, account)
 
 
+def borrow_limits(record, path, account) -> None:
+    """Give `record` the `limits` list of `account`'s cache at `path` when it has none."""
+    data = record.get("data")
+    if account is None or isinstance(data, dict) and isinstance(data.get("limits"), list):
+        return
+    other, _, stale = read(path, 0, account)
+    limits = stale[0].get("limits") if stale and other.get("account") == account else None
+    if isinstance(limits, list):
+        record["data"] = data if isinstance(data, dict) else {}
+        record["data"]["limits"] = [{"_full_at": other["fetched_at"], **it} if it.get("scope") else it for it in limits]
+
+
 def write_probed(path, cached, probed, account, live=None):
     """Cache the probed windows and live scoped limits over the last payload, keeping any backoff."""
     record = {k: v for k, v in (cached or {}).items() if k == "backoff"}

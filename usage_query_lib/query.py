@@ -456,6 +456,13 @@ def _claude_cache_account(cred_path):
     return [_claude_account_name(cred_path), uuid]
 
 
+def _claude_twin(cred_path, account):
+    """The same account's other cache and the identity it is written as: the live account's stash cache, or the live cache."""
+    if _claude_is_live(cred_path):
+        return os.path.join(os.path.dirname(CLAUDE_CRED), "accounts", f".{account[0]}.usage-cache"), account[0]
+    return CACHE, _claude_cache_account(CLAUDE_CRED) if _claude_account_name(CLAUDE_CRED) == account else None
+
+
 # Claude Code's cross-process refresh lock, taken the way its bundled
 # proper-lockfile takes it (read from the 2.1.316 binary): mkdir of
 # `.oauth_refresh.lock` in its config directory, then of the legacy
@@ -806,18 +813,18 @@ def _claude_refresh_grant(full, cred_path, account_name, source, errors):
 
 
 def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE_TTL, errors=None):
-    """{'five_hour': {...}, 'weekly': {...}, '_stale_age': int?,
-    '_stale_error': str?} normalized, or raises. A fresh cache answers as-is; in
-    a cache-file 429 backoff _claude_header_probe reads the windows; else one
-    live fetch, whose 429 starts it and runs the probe. Failing those, or a
-    refresh that never reached the token endpoint (http_request.never_sent), the last cache answers however stale, with '_stale_age' (s) and
-    '_stale_error' ('<ExceptionType>: <message>', as in `errors`). Outside a
-    backoff, a pending swap, or Claude Code's refresh lock or the accounts lock
-    held past CLAUDE_CODE_LOCK_WAIT (2 s), serves the cache with '_stale_age'
-    only (no fetch ran), or raises without one. A storage write
-    lock timeout comes after the grant and is written through
-    (_write_live_claude_cred). Raises, reporting nothing, if the account
-    changed by the token read (no request sent), a cache write (none made) or the end."""
+    """{'five_hour': {...}, 'weekly': {...}, '_stale_age': int?, '_stale_error': str?,
+    '_scoped_unread': str?} normalized, or raises. A fresh cache answers as-is; in
+    a cache-file 429 backoff _claude_header_probe reads the windows and the scoped
+    ones limits[] lists (_claude_twin's when this cache has none; with neither,
+    '_scoped_unread' names the backoff); else one live fetch, whose 429 starts it
+    and runs the probe. Failing those, or a refresh that never reached the token
+    endpoint (http_request.never_sent), the last cache answers however stale, with
+    '_stale_age' (s) and '_stale_error' ('<ExceptionType>: <message>', as in `errors`).
+    Outside a backoff, a pending swap, or Claude Code's refresh lock or the accounts
+    lock held past CLAUDE_CODE_LOCK_WAIT (2 s), serves the cache with '_stale_age'
+    only (no fetch ran), or raises without one. A storage write lock timeout comes after
+    the grant and is written through (_write_live_claude_cred). Raises, reporting nothing, if the account changed by the token read (no request sent), a cache write (none made) or the end."""
     cred_path = cred_path or CLAUDE_CRED
     cache_path = cache_path or CACHE
     _require_configured("Claude", cred_path)
@@ -829,6 +836,8 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
         return value
     c, data, stale = cache_store.read(cache_path, cache_ttl, account)
     age, stale_error, note = 0, None, cache_store.hold_note(c)
+    if note:
+        cache_store.borrow_limits(c, *_claude_twin(cred_path, account))
 
     def probe(record, get_token):
         if cache_store.probe_held(record, cache_ttl):
@@ -872,9 +881,12 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
                 _write_cache(cache_path, data, same(account))
             except Exception as e:
                 if getattr(e, "code", None) == 429 and isinstance(e, urllib.error.HTTPError):
+                    cache_store.borrow_limits(c, *_claude_twin(cred_path, account))
                     cache_store.write_backoff(cache_path, c, same(account), cache_store.retry_after_header(e))
+                    record = cache_store.read(cache_path, cache_ttl, account)[0]
+                    note = cache_store.hold_note(record)
                     try:
-                        data = probe(cache_store.read(cache_path, cache_ttl, account)[0], lambda: token)
+                        data = probe(record, lambda: token)
                     except _ClaudeSwitched:
                         raise
                     except Exception:
@@ -923,6 +935,8 @@ def query_claude(cred_path=None, cache_path=None, cache_ttl=CLAUDE_ACCOUNT_CACHE
             scoped[-1]["stale_age"] = int(now - it["_full_at"])
     if scoped:
         out["_scoped"] = scoped
+    if note and not isinstance(data.get("limits"), list):
+        out["_scoped_unread"] = note
     if age:
         out["_stale_age"] = age
     if stale_error:
@@ -957,7 +971,7 @@ def query_claude_accounts(live_result, errors):
             if reading is not None:
                 accounts[name] = {"live": name == live}
                 accounts[name].update((key, reading[key]) for key in
-                                      ("five_hour", "weekly", "_scoped", "_stale_age", "_stale_error")
+                                      ("five_hour", "weekly", "_scoped", "_scoped_unread", "_stale_age", "_stale_error")
                                       if key in reading)
         except Exception as e:
             errors[f"claude:{name}"] = f"{type(e).__name__}: {e}"
@@ -2242,13 +2256,13 @@ def _table_rows(account, res):
     row: pct, pace ceiling (or — when the window length is unknown), the OVER
     PACE flag, reset timestamp (tz note moved to a shared footnote) and
     time-to-reset, plus the cached-age marker on the account name (with
-    `; refresh failed: <error>` after the age when a live fetch raised). Window
-    labels are duration-style throughout (5h, 7d, and e.g. 7d:Fable for a
-    scoped weekly) so they read consistently."""
-    stale = res.get("_stale_age")
-    failed = res.get("_stale_error")
-    detail = f"cached {stale}s" + (f"; refresh failed: {failed}" if failed else "")
-    name = account + (f" ({detail})" if stale else "")
+    `; refresh failed: <error>` after the age when a live fetch raised) and
+    `per-model caps not read: <reason>` for an unread _scoped list. Window labels
+    are duration-style throughout (5h, 7d, and e.g. 7d:Fable for a scoped weekly)."""
+    stale, failed, unread = res.get("_stale_age"), res.get("_stale_error"), res.get("_scoped_unread")
+    notes = [f"cached {stale}s" + (f"; refresh failed: {failed}" if failed else "")] if stale else []
+    notes += [f"per-model caps not read: {unread}"] if unread else []
+    name = account + (f" ({'; '.join(notes)})" if notes else "")
     # The banked-resets annotation is one shape for every provider; only its
     # placement differs. z.ai's weekly reset restores the weekly window, so it
     # rides the 7d row; a Codex Full reset restores every window, so it rides

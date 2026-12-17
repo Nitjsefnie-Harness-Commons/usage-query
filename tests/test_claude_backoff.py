@@ -65,7 +65,7 @@ def test_a_failed_probe_waits_one_cache_ttl_and_a_success_clears_the_backoff(tmp
         return got, get, json.load(open(cache, encoding="utf-8"))
     for probes, change in enumerate((lambda r: {"backoff": {"streak": 1, "until": time.time() + 3000}}, lambda r: {"probe_failed_at": r["probe_failed_at"] - ttl}), 1):
         got, get, record = step(hold, change, runs=3)  # three runs in the backoff send one probe, and one more once it is a TTL old
-        assert (get.call_count, probe.call_count, record["backoff"]["streak"]) == (0, probes, 1) and "backing off" in got["_stale_error"], got
+        assert (get.call_count, probe.call_count, record["backoff"]["streak"]) == (0, probes, 1) and "backing off" in got["_stale_error"] and got["_scoped_unread"] == got["_stale_error"], got  # no limits[] cached anywhere
         assert 3600 <= got["_stale_age"] < 3660 and 3600 <= time.time() - record["fetched_at"] < 3660, (got, record)
     got, get, record = step(throttled(), lambda r: {"backoff": {**r["backoff"], "until": 0}})  # retried at its expiry, the probe still held
     assert (get.call_count, probe.call_count, record["backoff"]["streak"], "probe_failed_at" in record, got["weekly"]["pct"]) == (1, 2, 2, True, 8) and "429" in got["_stale_error"], record
@@ -76,18 +76,31 @@ def test_a_failed_probe_waits_one_cache_ttl_and_a_success_clears_the_backoff(tmp
     assert get.call_count == 1 and "_stale_error" not in got and not {"backoff", "probe_failed_at"} & set(record), (got, record)
 
 
-def test_a_throttled_endpoint_is_read_from_the_inference_headers(tmp):
-    mod, cache, cred = rig(tmp, "uq_backoff_probe", cached_age=600)
-    probed = {"seven_day": {"utilization": 49.0, "resets_at": "2026-11-11T21:00:00Z"}}
-    got, get = query(mod, cache, cred, throttled(), probe=lambda _t: probed)
-    assert get.call_count == 1 and got["weekly"]["pct"] == 49.0 and "_stale_error" not in got
-    record = json.load(open(cache, encoding="utf-8"))
-    assert record["backoff"]["streak"] == 1 and record["data"]["five_hour"]["utilization"] == 7
-    record["fetched_at"] = 0  # past the TTL, still inside the backoff
-    json.dump(record, open(cache, "w", encoding="utf-8"))
-    probed["seven_day"]["utilization"] = 51.0
-    got, get = query(mod, cache, cred, AssertionError("fetched inside the backoff"), probe=lambda _t: probed)
-    assert get.call_count == 0 and got["weekly"]["pct"] == 51.0 and "_stale_error" not in got
+def test_a_lost_limits_list_is_read_from_the_same_accounts_other_cache_or_marked_unread(tmp):
+    mod = _util.load(USAGE_QUERY, "uq_backoff_twin")
+    accounts = Path(mod.CLAUDE_CRED).parent / "accounts"
+    accounts.mkdir(parents=True)
+    os.makedirs(os.path.dirname(mod.CACHE))
+    for path, text in ((mod.CLAUDE_CRED, "{}"), (accounts / "alpha.json", "{}"), (accounts / "beta.json", "{}"), (accounts / "live", "alpha")):  # no ~/.claude.json: no account uuid
+        Path(path).write_text(text, encoding="utf-8")
+    stash, listed = str(accounts / ".alpha.usage-cache"), [{"group": "weekly", "scope": {"model": {"display_name": "ModelX"}}, "percent": 40, "resets_at": None}]
+    probed, fresh = {"seven_day": {"utilization": 49.0, "resets_at": None}}, {("ModelX", "weekly"): {"percent": 60.0, "resets_at": None}}
+    other, held = {"account": ["a", "b"], "data": {**PAYLOAD, "limits": listed}}, {"account": ["alpha", None], "data": {"seven_day": PAYLOAD["seven_day"]}, "backoff": {"streak": 1, "until": time.time() + 300}}
+    for cred, own, seed, twin, owner, limits, scoped, rows in (  # the live account's stash cache, or the live cache for the live marker's stash
+            (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", listed, fresh, ["60% 7d:ModelX"]), (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", listed, {}, ["40% 7d:ModelX (cached 6"]),
+            (mod.CLAUDE_CRED, mod.CACHE, held, stash, "alpha", listed, fresh, ["60% 7d:ModelX"]), (str(accounts / "alpha.json"), stash, other, mod.CACHE, ["alpha", None], listed, fresh, ["60% 7d:ModelX"]),
+            (mod.CLAUDE_CRED, mod.CACHE, other, stash, "alpha", [], fresh, []), (str(accounts / "beta.json"), str(accounts / ".beta.usage-cache"), other, mod.CACHE, ["alpha", None], listed, fresh, None),
+            (mod.CLAUDE_CRED, mod.CACHE, other, stash, "beta", listed, fresh, None), (mod.CLAUDE_CRED, mod.CACHE, other, stash, None, listed, fresh, None)):  # another account's, or no account named: not read
+        Path(own).write_text(json.dumps({"fetched_at": time.time() - 3600, **seed}), encoding="utf-8")  # filed under another identity, or held with no list
+        Path(twin).write_text(json.dumps({"fetched_at": time.time() - 600, "data": {**PAYLOAD, "limits": limits}} | ({"account": owner} if owner else {})), encoding="utf-8")
+        for run in range(2):  # the 429, then a run inside its backoff reading the record the first wrote
+            got, get = query(mod, own, cred, throttled(), probe=lambda _t: probed, scoped=scoped)
+            table, record = mod._table_rows("Claude", got), json.load(open(own, encoding="utf-8"))
+            cells = [f"{row[2]} {row[1]}" for row in table]
+            assert cells[0] == "49% 7d" and len(cells) == 1 + len(rows or []) and all(map(str.startswith, cells[1:], rows or [])), (owner, limits, cells)
+            assert (get.call_count, record["backoff"]["streak"], "_stale_error" in got, ("limits" in record["data"]) is (rows is not None)) == (0 if seed is held else 1 - run, 1, False, True), (owner, run, got, record)
+            note = None if rows is not None else time.strftime("HTTPError: HTTP Error 429: backing off until %H:%M:%S", time.localtime(record["backoff"]["until"]))
+            assert (got.get("_scoped_unread"), table[0][0]) == (note, "Claude" + (f" (per-model caps not read: {note})" if note else "")), (owner, run, got)
 
 
 def test_a_row_the_header_reading_did_not_refresh_carries_its_own_age(tmp):
@@ -101,7 +114,7 @@ def test_a_row_the_header_reading_did_not_refresh_carries_its_own_age(tmp):
         got, _ = query(mod, cache, cred, throttled(), probe=lambda _t: probed, scoped=live)
         fresh, old = got["_scoped"]
         assert (fresh["pct"], "stale_age" in fresh, old["pct"]) == (60.0, False, 40.0), got
-        assert 600 <= old["stale_age"] < 660 and 600 <= got["five_hour"]["stale_age"] < 660, got
+        assert 600 <= old["stale_age"] < 660 and 600 <= got["five_hour"]["stale_age"] < 660 and got["five_hour"]["pct"] == 7, got
         assert "stale_age" not in got["weekly"] and "_stale_age" not in got, got
         labels = [row[1] for row in mod._table_rows("Claude", got)]
         assert labels[2] == "7d:ModelX" and labels[3].startswith("7d:ModelY (cached 6"), labels
