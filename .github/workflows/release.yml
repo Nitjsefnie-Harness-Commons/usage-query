@@ -64,11 +64,11 @@ jobs:
       - name: Refuse a commit not on main
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+          USAGE_QUERY_REPO: ${{ github.repository }}
         # tag.yml's check: a human can push a v* tag at any commit.
         run: |
           sha="$(git rev-parse HEAD)"
-          status="$(gh api "repos/$REPO/compare/main...$sha" --jq .status)" || status=error
+          status="$(gh api "repos/$USAGE_QUERY_REPO/compare/main...$sha" --jq .status)" || status=error
           if [ "$status" != behind ] && [ "$status" != identical ]; then
             echo "Refusing to release $sha: it is not on main (compare: $status)" >&2
             exit 1
@@ -78,9 +78,9 @@ jobs:
       - name: Wait for the other checks on this commit
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+          USAGE_QUERY_REPO: ${{ github.repository }}
           # Exact: own jobs and tag.yml's, which start releases, not gate them; no other workflow uses these.
-          SKIP: ${{ github.job }} build publish version tag
+          USAGE_QUERY_SKIP: ${{ github.job }} build publish version tag
         # tag.yml's waiter: `aggregate` must exist, so an unchecked commit
         # publishes nothing; `cancelled` counts as failure. The commit comes
         # from HEAD: the docs do not say github.sha peels an annotated tag.
@@ -90,8 +90,8 @@ jobs:
           while [ "$SECONDS" -lt "$deadline" ]; do
             runs="$(gh api --paginate \
               -H "Cache-Control: no-cache" \
-              "repos/$REPO/commits/$SHA/check-runs" \
-              --jq '.check_runs[] | select(.name | IN(env.SKIP | split(" ")[]) | not)
+              "repos/$USAGE_QUERY_REPO/commits/$SHA/check-runs" \
+              --jq '.check_runs[] | select(.name | IN(env.USAGE_QUERY_SKIP | split(" ")[]) | not)
                     | "\(.status)\t\(.conclusion)\t\(.name)"')"
 
             if [ -z "$runs" ]; then
@@ -199,7 +199,7 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          REPLACE: ${{ inputs.replace }}
+          USAGE_QUERY_REPLACE: ${{ inputs.replace }}
         # Decided here, so a refusing run writes no attestation. Existing
         # assets stay unless dispatched with `replace`, which reaches only a
         # draft: immutable releases lock a published release's assets.
@@ -214,7 +214,7 @@ jobs:
 
           if assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
                --json assets --jq '.assets | length' 2>/dev/null)" \
-             && [ "$assets" != 0 ] && [ "$REPLACE" != true ]; then
+             && [ "$assets" != 0 ] && [ "$USAGE_QUERY_REPLACE" != true ]; then
             echo "Release $tag already has $assets asset(s); not replacing them." >&2
             echo "A draft's assets can be replaced by dispatching release.yml against $tag" >&2
             echo "with replace: true; a published release is immutable, so bump the version." >&2
@@ -240,15 +240,15 @@ jobs:
       - name: Attach the wheel and its checksums to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.release.outputs.tag }}
+          USAGE_QUERY_TAG: ${{ steps.release.outputs.tag }}
         # `gh`, preinstalled and maintained by GitHub, not a third-party action.
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG exists; uploading its assets."
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
+          if gh release view "$USAGE_QUERY_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $USAGE_QUERY_TAG exists; uploading its assets."
+            gh release upload "$USAGE_QUERY_TAG" --repo "$GITHUB_REPOSITORY" \
               dist/*.whl dist/SHA256SUMS --clobber
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "$TAG" --generate-notes dist/*.whl dist/SHA256SUMS
+            gh release create "$USAGE_QUERY_TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$USAGE_QUERY_TAG" --generate-notes dist/*.whl dist/SHA256SUMS
           fi
-          echo "Published $TAG."
+          echo "Published $USAGE_QUERY_TAG."

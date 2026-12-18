@@ -37,13 +37,13 @@ jobs:
       - name: Classify the changed paths
         id: classify
         env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          SHA: ${{ github.sha }}
-          BEFORE: ${{ github.event.before }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          USAGE_QUERY_EVENT: ${{ github.event_name }}
+          USAGE_QUERY_REF: ${{ github.ref }}
+          USAGE_QUERY_SHA: ${{ github.sha }}
+          USAGE_QUERY_BEFORE: ${{ github.event.before }}
+          USAGE_QUERY_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          USAGE_QUERY_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          USAGE_QUERY_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         # Docs-only names the paths that are not code, never the code: a new
         # top-level code directory would silently skip under an allow-list.
         run: |
@@ -53,14 +53,14 @@ jobs:
             echo 'workflows=true' >> "$GITHUB_OUTPUT"
             exit 0
           }
-          if [ "$EVENT" = pull_request ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
-            range="$BASE_SHA...$HEAD_SHA"
-          elif [ "$EVENT" = push ] && [ "$REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
-            git rev-parse --verify --quiet "$BEFORE^{commit}" > /dev/null \
-              || full_run "before $BEFORE is not in the fetched history"
-            range="$BEFORE..$SHA"
+          if [ "$USAGE_QUERY_EVENT" = pull_request ] && [ -n "$USAGE_QUERY_BASE_SHA" ] && [ -n "$USAGE_QUERY_HEAD_SHA" ]; then
+            range="$USAGE_QUERY_BASE_SHA...$USAGE_QUERY_HEAD_SHA"
+          elif [ "$USAGE_QUERY_EVENT" = push ] && [ "$USAGE_QUERY_REF" = "refs/heads/$USAGE_QUERY_DEFAULT_BRANCH" ]; then
+            git rev-parse --verify --quiet "$USAGE_QUERY_BEFORE^{commit}" > /dev/null \
+              || full_run "before $USAGE_QUERY_BEFORE is not in the fetched history"
+            range="$USAGE_QUERY_BEFORE..$USAGE_QUERY_SHA"
           else
-            full_run "$EVENT on $REF has no diff to classify"
+            full_run "$USAGE_QUERY_EVENT on $USAGE_QUERY_REF has no diff to classify"
           fi
           list="$RUNNER_TEMP/changed-paths"
           git diff --name-only --no-renames -z "$range" > "$list" \
@@ -149,14 +149,14 @@ jobs:
       # Inline: a self-tested fold script would grow the budgeted tests/ tree.
       - name: Fold every leg's result
         env:
-          NEEDS: ${{ toJSON(needs) }}
-          NON_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
+          USAGE_QUERY_NEEDS: ${{ toJSON(needs) }}
+          USAGE_QUERY_NON_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
         run: |
-          jq -e 'has("classify") and has("secrets")' <<< "$NEEDS" > /dev/null \
+          jq -e 'has("classify") and has("secrets")' <<< "$USAGE_QUERY_NEEDS" > /dev/null \
             || { echo "needs must include classify and secrets" >&2; exit 1; }
-          docs_only="$(jq -r '.classify.outputs.docs_only // ""' <<< "$NEEDS")"
-          workflows="$(jq -r '.classify.outputs.workflows // ""' <<< "$NEEDS")"
-          legs="$(jq -r 'to_entries[] | "\(.key)\t\(.value.result // "")"' <<< "$NEEDS")" || exit 1
+          docs_only="$(jq -r '.classify.outputs.docs_only // ""' <<< "$USAGE_QUERY_NEEDS")"
+          workflows="$(jq -r '.classify.outputs.workflows // ""' <<< "$USAGE_QUERY_NEEDS")"
+          legs="$(jq -r 'to_entries[] | "\(.key)\t\(.value.result // "")"' <<< "$USAGE_QUERY_NEEDS")" || exit 1
           failed=0
           printf '| leg | result | verdict |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
           while IFS=$'\t' read -r leg result; do
@@ -164,7 +164,7 @@ jobs:
             if [ "$result" = success ]; then
               verdict=pass
             elif [ "$leg" = secrets ]; then
-              if [ "$result" = skipped ] && [ "$NON_MAIN_PUSH" = true ]; then verdict=pass; fi
+              if [ "$result" = skipped ] && [ "$USAGE_QUERY_NON_MAIN_PUSH" = true ]; then verdict=pass; fi
             elif [ "$leg" != classify ] && [ "$result" = skipped ] \
               && { [ "$docs_only" = true ] || { [ "$leg" = actionlint ] && [ "$workflows" = false ]; }; }; then
               verdict=pass

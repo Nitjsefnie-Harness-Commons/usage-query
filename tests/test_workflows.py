@@ -54,7 +54,7 @@ def test_aggregate_requires_the_secret_scan(tmp):
     for non_main, docs_only in itertools.product((False, True), repeat=2):
         for result in ("success", "failure", "cancelled", "skipped"):
             needs = {"classify": {"result": "success", "outputs": {"docs_only": str(docs_only).lower()}}, "secrets": {"result": result}}
-            env = dict(os.environ, NEEDS=json.dumps(needs), NON_MAIN_PUSH=str(non_main).lower(), GITHUB_STEP_SUMMARY="summary")
+            env = dict(os.environ, USAGE_QUERY_NEEDS=json.dumps(needs), USAGE_QUERY_NON_MAIN_PUSH=str(non_main).lower(), GITHUB_STEP_SUMMARY="summary")
             run = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=tmp, env=env, capture_output=True, text=True, timeout=30, check=False)
             allowed = result == "success" or (non_main and result == "skipped")
             assert run.returncode == (0 if allowed else 1), (non_main, docs_only, result, run.stdout, run.stderr)

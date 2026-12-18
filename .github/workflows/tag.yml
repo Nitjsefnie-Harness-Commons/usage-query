@@ -68,11 +68,11 @@ jobs:
         id: commit
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+          USAGE_QUERY_REPO: ${{ github.repository }}
         # A dispatch can name any commit, or run from another branch.
         run: |
           sha="$(git rev-parse HEAD)"
-          status="$(gh api "repos/$REPO/compare/main...$sha" --jq .status)" || status=error
+          status="$(gh api "repos/$USAGE_QUERY_REPO/compare/main...$sha" --jq .status)" || status=error
           if [ "$status" != behind ] && [ "$status" != identical ]; then
             echo "Refusing to tag $sha: it is not on main (compare: $status)" >&2
             exit 1
@@ -96,27 +96,27 @@ jobs:
       - name: Refuse to re-tag an existing version
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          REPO: ${{ github.repository }}
+          USAGE_QUERY_TAG: ${{ steps.version.outputs.tag }}
+          USAGE_QUERY_REPO: ${{ github.repository }}
         # An existing tag means a mistaken edit or a rerun after a partial
         # failure. Both want a human, so this is an error, not a no-op.
         run: |
           if gh api -H "Cache-Control: no-cache" \
-               "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG already exists, so __version__ names a version that" >&2
+               "repos/$USAGE_QUERY_REPO/git/ref/tags/$USAGE_QUERY_TAG" >/dev/null 2>&1; then
+            echo "Tag $USAGE_QUERY_TAG already exists, so __version__ names a version that" >&2
             echo "has already shipped. Bump __version__ further. If an earlier run" >&2
             echo "of this workflow made the tag at this commit, use Re-run failed" >&2
             echo "jobs on that run." >&2
             exit 1
           fi
-          echo "$TAG is free"
+          echo "$USAGE_QUERY_TAG is free"
 
       - name: Wait for the other gates on this commit
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ steps.commit.outputs.sha }}
-          REPO: ${{ github.repository }}
-          SELF: ${{ github.job }}
+          USAGE_QUERY_SHA: ${{ steps.commit.outputs.sha }}
+          USAGE_QUERY_REPO: ${{ github.repository }}
+          USAGE_QUERY_SELF: ${{ github.job }}
         # Three details that are each a way this can be wrong:
         #   - it excludes its own job by exact name, or it would wait on
         #     itself. A failed `tag` from an earlier run blocks it: recover
@@ -129,8 +129,8 @@ jobs:
           while [ "$SECONDS" -lt "$deadline" ]; do
             runs="$(gh api --paginate \
               -H "Cache-Control: no-cache" \
-              "repos/$REPO/commits/$SHA/check-runs" \
-              --jq '.check_runs[] | select(.name != env.SELF)
+              "repos/$USAGE_QUERY_REPO/commits/$USAGE_QUERY_SHA/check-runs" \
+              --jq '.check_runs[] | select(.name != env.USAGE_QUERY_SELF)
                     | "\(.status)\t\(.conclusion)\t\(.name)"')"
 
             if [ -z "$runs" ]; then
@@ -165,7 +165,7 @@ jobs:
             echo "Every check passed — proceeding."
             exit 0
           done
-          echo "Timed out after 45 minutes waiting for checks on $SHA" >&2
+          echo "Timed out after 45 minutes waiting for checks on $USAGE_QUERY_SHA" >&2
           exit 1
 
   tag:
@@ -181,62 +181,62 @@ jobs:
       - name: Create the tag
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.version.outputs.tag }}
-          SHA: ${{ needs.version.outputs.sha }}
-          REPO: ${{ github.repository }}
+          USAGE_QUERY_TAG: ${{ needs.version.outputs.tag }}
+          USAGE_QUERY_SHA: ${{ needs.version.outputs.sha }}
+          USAGE_QUERY_REPO: ${{ github.repository }}
         # Annotated, so it records who and when: a tag object, then its ref.
-        # A rerun of this job alone finds its own tag at $SHA and keeps it
+        # A rerun of this job alone finds its own tag at $USAGE_QUERY_SHA and keeps it
         # (v* tags cannot be deleted); only a 404 means absent.
         run: |
           ref="$(gh api -H "Cache-Control: no-cache" \
-            "repos/$REPO/git/ref/tags/$TAG" \
+            "repos/$USAGE_QUERY_REPO/git/ref/tags/$USAGE_QUERY_TAG" \
             --jq '"\(.object.type) \(.object.sha)"' 2>&1)" || {
             case "$ref" in
               *"(HTTP 404)"*) ref="" ;;
-              *) echo "Could not read tag $TAG: $ref" >&2; exit 1 ;;
+              *) echo "Could not read tag $USAGE_QUERY_TAG: $ref" >&2; exit 1 ;;
             esac
           }
           if [ -n "$ref" ]; then
             commit="${ref#* }"
             if [ "${ref%% *}" = tag ]; then
-              commit="$(gh api "repos/$REPO/git/tags/$commit" --jq .object.sha)"
+              commit="$(gh api "repos/$USAGE_QUERY_REPO/git/tags/$commit" --jq .object.sha)"
             fi
-            if [ "$commit" != "$SHA" ]; then
-              echo "Tag $TAG already points at $commit, not $SHA." >&2
+            if [ "$commit" != "$USAGE_QUERY_SHA" ]; then
+              echo "Tag $USAGE_QUERY_TAG already points at $commit, not $USAGE_QUERY_SHA." >&2
               exit 1
             fi
-            echo "$TAG already points at $SHA; keeping it."
+            echo "$USAGE_QUERY_TAG already points at $USAGE_QUERY_SHA; keeping it."
           else
-            tag_sha="$(gh api "repos/$REPO/git/tags" \
-              -f tag="$TAG" -f message="$TAG" -f object="$SHA" -f type=commit \
+            tag_sha="$(gh api "repos/$USAGE_QUERY_REPO/git/tags" \
+              -f tag="$USAGE_QUERY_TAG" -f message="$USAGE_QUERY_TAG" -f object="$USAGE_QUERY_SHA" -f type=commit \
               -f 'tagger[name]=github-actions[bot]' \
               -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' \
               -f "tagger[date]=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
               --jq .sha)"
-            gh api "repos/$REPO/git/refs" \
-              -f ref="refs/tags/$TAG" -f sha="$tag_sha" >/dev/null
-            echo "Created $TAG at $SHA."
+            gh api "repos/$USAGE_QUERY_REPO/git/refs" \
+              -f ref="refs/tags/$USAGE_QUERY_TAG" -f sha="$tag_sha" >/dev/null
+            echo "Created $USAGE_QUERY_TAG at $USAGE_QUERY_SHA."
           fi
           {
-            echo "### Tagged \`$TAG\`"
+            echo "### Tagged \`$USAGE_QUERY_TAG\`"
             echo
-            echo "Commit \`$SHA\`, after every check on it passed."
+            echo "Commit \`$USAGE_QUERY_SHA\`, after every check on it passed."
             echo "\`release.yml\` builds and publishes the wheel from here."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Start the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.version.outputs.tag }}
-          REPO: ${{ github.repository }}
+          USAGE_QUERY_TAG: ${{ needs.version.outputs.tag }}
+          USAGE_QUERY_REPO: ${{ github.repository }}
         # release.yml's `push: tags: v*` trigger fires for a tag a HUMAN
         # pushes, not for one created with GITHUB_TOKEN. Dispatching is the
         # documented way through; a second run refuses to replace the
         # release's assets unless dispatched with `replace`.
         run: |
-          gh workflow run release.yml --repo "$REPO" --ref "$TAG"
-          echo "Dispatched release.yml against $TAG."
+          gh workflow run release.yml --repo "$USAGE_QUERY_REPO" --ref "$USAGE_QUERY_TAG"
+          echo "Dispatched release.yml against $USAGE_QUERY_TAG."
           {
-            echo "\`release.yml\` dispatched against \`$TAG\`; it builds"
+            echo "\`release.yml\` dispatched against \`$USAGE_QUERY_TAG\`; it builds"
             echo "and publishes the wheel and its checksums from there."
           } >> "$GITHUB_STEP_SUMMARY"
