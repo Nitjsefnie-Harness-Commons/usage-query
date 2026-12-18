@@ -15,10 +15,19 @@ WORKFLOWS = Path(_util.SCRIPTS).parent / ".github" / "workflows"
 CI_GATE = (WORKFLOWS / "ci-gate.yml").read_text(encoding="utf-8")
 
 
+def step_value(step, key):  # a step's `key: value`, unquoted; shortcut: one-line scalars only
+    return (match[1].strip("'\"") if (match := re.search(rf"^\s*{key}: *(\S.*?)\s*(?:\s#.*)?$", step, re.M)) else "")
+
+
 def test_codeql_analyses_the_python_code_and_the_workflow_files(tmp):
     text = (WORKFLOWS / "codeql.yml").read_text(encoding="utf-8")
-    assert (languages := sorted(re.findall(r"^ *- language: (\S+)$", text, re.M))) == ["actions", "python"], languages
-    assert "languages: ${{ matrix.language }}" in text and "queries: security-extended" in text
+    matrix = re.sub(r"#.*", "", "".join(re.findall(r"^\s*matrix:(.*?)^\s*steps:", text, re.M | re.S)))  # block or flow style
+    pairs = re.findall(r"(?:^|[{,-])\s*([\w-]+): *['\"]?(\w[\w-]*)", matrix, re.M)
+    assert (keys := [key for key in {k for k, _ in pairs} if sorted(v for k, v in pairs if k == key) == ["actions", "python"]]) and len(keys) == 1, pairs
+    inits = [(path, step) for path in WORKFLOWS.parent.rglob("*.y*ml") for step in re.split(r"^\s*- (?=\w)", path.read_text(encoding="utf-8"), flags=re.M) if re.search(r"uses: *['\"]?github/codeql-action/init@", step)]
+    assert inits and all(step_value(step, "queries") == "security-extended" for _, step in inits), inits
+    own = [step_value(step, "languages") for path, step in inits if path.name == "codeql.yml"]
+    assert own and all(re.sub(r"\s", "", expr) == "${{matrix.%s}}" % keys[0] for expr in own), (keys, own)
 
 
 def test_every_job_that_runs_steps_sets_a_timeout_under_the_360_minute_default(tmp):
