@@ -28,8 +28,8 @@
     6367
   ],
   ".github/workflows/tests.yml": [
-    2454,
-    5477
+    2438,
+    6481
   ],
   ".github/workflows/types.yml": [
     643,
@@ -48,15 +48,15 @@
     25994
   ],
   "tests/test_zai_weekly_resets.py": [
-    2207,
-    12795
+    2205,
+    12792
   ],
   "usage_query_lib/__init__.py": [
     217,
     237
   ],
   "usage_query_lib/query.py": [
-    36046,
-    89306
+    35982,
+    89171
   ]
 }
