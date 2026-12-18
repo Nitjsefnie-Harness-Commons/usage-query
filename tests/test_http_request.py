@@ -109,6 +109,10 @@ def test_a_redirect_to_another_origin_carries_no_credential_and_one_within_it_ke
     for tls, data, status in ((None, None, "301 Moved Permanently"), (_TLS_SERVER, b"", "302 Found"), (None, b"", "303 See Other")):
         with mock.patch.object(http, "_tls_context", lambda: _TLS_CLIENT), _redirecting(_server(_head("200 OK", 2) + b"ok", seen=(seen := [])), status, tls, seen) as url, http.urlopen(http.urllib.request.Request(url, data, sent), timeout=5) as response:
             assert http.read(response) == b"ok" and [(b"test-token" in got, b"test-account" in got, got[:4]) for got in seen] == [(True, True, b"GET " if data is None else b"POST"), (False, False, b"GET ")], (status, seen)
+    try:
+        raise AssertionError(f"a redirect to ftp, outside the deadline, was followed: {http._RedirectHandler().redirect_request(http.urllib.request.Request('https://a.test/', headers=sent), None, 302, 'Found', {}, 'ftp://a.test/')}")
+    except urllib.error.HTTPError as refused:
+        refused.close()
 
 
 def test_only_a_failure_before_the_request_was_handed_over_counts_as_never_sent(tmp):
