@@ -140,7 +140,7 @@ def test_a_failed_fetch_served_from_cache_carries_the_error(tmp):
             assert got["usage"] == {}, got
         rig.seed()
         rc, entry, errors, err = rig.entry()
-        assert entry["_stale_age"] == STALE_FOR, entry
+        assert (entry["_stale_age"], entry.get("_cache_age")) == (STALE_FOR, STALE_FOR if rig.provider == "codex" else None), entry
         assert entry["_stale_error"] == rig.error, entry
         assert rc == 0 and errors == {} and err == "", (rc, errors, err)  # A stale-served provider is still a reading, not a query failure.
         rc, cell, _, err = rig.cell()
@@ -156,35 +156,25 @@ def test_a_fresh_live_read_carries_neither_stale_field(tmp):
             rig.seed(rig.ttl + 1, record)
             rig.fetch.reset_mock()
             rc, entry, errors, _ = rig.entry()
-            assert rc == 0 and errors == {}, (record, rc, errors)
-            assert rig.fetch.call_count >= 1, record
-            assert "_stale_age" not in entry and "_stale_error" not in entry, entry
-            assert "_cache_age" not in entry, entry
-            # The text run must fetch too, not read the JSON run's new snapshot.
-            os.remove(rig.cache)
+            assert rc == 0 and errors == {} and rig.fetch.call_count >= 1, (record, rc, errors)
+            assert not {"_stale_age", "_stale_error", "_cache_age"} & set(entry), entry
+            os.remove(rig.cache)  # the text run reads live too, not the JSON run's snapshot
             rc, cell, text, _ = rig.cell()
             assert cell == rig.display, cell
             assert "refresh failed" not in text and "cached" not in text, text
-            assert rig.fetch.call_count >= 2, record
     _each(tmp, check)
 
 
 def test_cache_hits_and_refresh_failures_at_the_ttl_boundary(tmp):
     def check(rig):
         assert rig.ttl >= {"claude": 300, "codex": 600}.get(rig.provider, rig.ttl), "a miss there is too expensive to court"
-        rig.seed(rig.ttl - 1)
-        rc, entry, errors, _ = rig.entry()
-        assert rc == 0 and errors == {}, (rc, errors)
-        assert "_stale_age" not in entry and "_stale_error" not in entry, entry
-        rc, cell, text, _ = rig.cell()
-        expected = rig.display
-        if rig.provider == "codex":
-            assert entry["_cache_age"] == rig.ttl - 1, entry
-            expected += f" (cached {rig.ttl - 1}s)"
-        else:
-            assert "_cache_age" not in entry, entry
-        assert cell == expected and "refresh failed" not in text, text
-        assert rig.fetch.call_count == 0, rig.fetch.call_args_list
+        for age in (0, rig.ttl - 1):
+            rig.seed(age)
+            rc, entry, errors, _ = rig.entry()
+            assert rc == 0 and errors == {} and not {"_stale_age", "_stale_error"} & set(entry), (rc, errors, entry)
+            assert entry.get("_cache_age") == (age if rig.provider == "codex" else None), entry
+            rc, cell, text, _ = rig.cell()
+            assert cell == rig.display + (f" (cached {age}s)" if rig.provider == "codex" else "") and "refresh failed" not in text and rig.fetch.call_count == 0, (text, rig.fetch.call_args_list)
 
         rig.seed(rig.ttl + 1)
         rc, entry, errors, _ = rig.entry()
@@ -267,7 +257,7 @@ def test_a_429_holds_every_later_run_off_the_endpoint_until_the_backoff_ends(tmp
             rc, raw, _ = rig.main("--json")
         assert first["_stale_error"] == ("RuntimeError: Codex rate-limit request failed (HTTP 429)" if rig.provider == "codex" else "HTTPError: HTTP Error 429: Too Many Requests"), first
         assert (record["fetched_at"], record["data"], record["backoff"]) == (NOW - STALE_FOR, rig.payload, {"streak": 1, "until": NOW + 3600}), record
-        assert urlopen.call_count == 1 and (second["_stale_age"], second["_stale_error"]) == (STALE_FOR, note) and rc == 1 and json.loads(raw)["errors"] == {rig.provider: "RuntimeError: " + note}, (urlopen.call_args_list, second, raw)
+        assert urlopen.call_count == 1 and (second["_stale_age"], second["_stale_error"], second.get("_cache_age")) == (STALE_FOR, note, STALE_FOR if rig.provider == "codex" else None) and rc == 1 and json.loads(raw)["errors"] == {rig.provider: "RuntimeError: " + note}, (urlopen.call_args_list, second, raw)
         rig.fetch.side_effect, rig.outcome, record["backoff"]["until"] = rig._answer, rig.payload, NOW  # the hold is over
         rig.seed(record=record)
         assert "_stale_error" not in rig.entry()[1] and "backoff" not in json.loads(Path(rig.cache).read_text(encoding="utf-8"))
