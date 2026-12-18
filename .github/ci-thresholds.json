@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "gap": 1.5,
+  "coverage": {
+    "python": {
+      "floor": 94.5,
+      "measured": 96.0,
+      "cell": "ubuntu-latest / Python 3.15"
+    }
+  }
+}
