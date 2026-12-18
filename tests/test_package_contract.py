@@ -12,19 +12,12 @@ import _util
 ROOT = Path(_util.SCRIPTS).parent
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 PACKAGE = "usage_query_lib"
-MODULES = ("query",)
 
 
 def _run(tmp, args):
     """Exercise package imports from outside the checkout."""
     env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
     return subprocess.run([sys.executable, *args], cwd=tmp, env=env, capture_output=True, text=True, check=False, timeout=120)
-
-
-def test_every_module_is_importable_by_name(tmp):
-    for name in MODULES:
-        r = _run(tmp, ["-m", f"{PACKAGE}.{name}", "--version"])
-        assert r.returncode == 0, f"{name} --version exited {r.returncode}: {r.stderr}"
 
 
 def test_the_module_reports_its_own_version(tmp):
@@ -63,7 +56,7 @@ def test_the_distribution_version_is_the_one_setuptools_reads(tmp):
     init = (ROOT / PACKAGE / "__init__.py").read_text(encoding="utf-8")
     found = re.search(r'^__version__\s*=\s*"(\d+\.\d+\.\d+)"', init, re.MULTILINE)
     assert found, f"no SemVer __version__ in {PACKAGE}/__init__.py"
-    # Two literals, one release: setuptools reads __init__ and the CLI prints query.py's, so a bump that misses one ships a wheel whose version the installed command denies.
+    # setuptools reads __init__ and the CLI prints query.py's: a bump missing one ships a wheel its command denies.
     mod = _util.load(_util.script("query.py"), "contract_version_agreement")
     assert mod.__version__ == found.group(1), (mod.__version__, found.group(1))
 
@@ -71,8 +64,6 @@ def test_the_distribution_version_is_the_one_setuptools_reads(tmp):
 def test_the_package_ships_the_query_module(tmp):
     del tmp
     assert PYPROJECT["tool"]["setuptools"]["packages"] == [PACKAGE]
-    assert (ROOT / PACKAGE / "query.py").is_file()
-    assert (ROOT / PACKAGE / "__init__.py").is_file()
 
 
 def main():
