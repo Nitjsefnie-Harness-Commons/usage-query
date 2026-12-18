@@ -272,9 +272,9 @@ def test_codex_without_credentials_is_unconfigured_not_broken(tmp):
     # An API-key login HAS credentials, but no subscription quota windows.
     auth = os.path.join(tmp, "auth.json")
     Path(auth).write_text(json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-placeholder", "tokens": None}), encoding="utf-8")
-    mod.CODEX_AUTH = auth
+    mod.CODEX_AUTH, mod.CODEX_CACHE = auth, os.path.join(tmp, "codex.cache")
     try:
-        mod._codex_rate_limits()
+        mod.query_codex()
     except RuntimeError as exc:
         assert "API-key logins" in str(exc)
     else:
@@ -305,8 +305,8 @@ def test_codex_serves_a_cached_reading_only_to_the_account_it_was_fetched_for(tm
 
 
 def test_a_codex_login_after_the_account_read_never_files_one_accounts_reading_under_the_other(tmp):
-    """A refresh re-read (a stale token's, or a 401's) sees the login and fails the run, caching nothing; a live token is
-    fetched and cached as the account first read; an unreadable auth.json's own error is the fetch's, beside the stale reading."""
+    """Cases in order: a stale token's refresh re-read, then a live token's after a 401, sees the login and fails the run (`gets`
+    GETs, no POST, no cache); a live token is fetched and cached as acct-A; an unreadable auth.json's own error serves the stale reading."""
     mod = _util.load(USAGE_QUERY, "usage_query_codex_login_mid_run")
     mod.CODEX_AUTH, mod.CODEX_CACHE, read = os.path.join(tmp, "auth.json"), os.path.join(tmp, "codex.cache"), mod._codex_auth
 
@@ -314,15 +314,15 @@ def test_a_codex_login_after_the_account_read_never_files_one_accounts_reading_u
         full = read()
         _write_codex_auth(mod.CODEX_AUTH, 86400, tokens={"access_token": "b1", "account_id": "acct-B"})
         return full
-    for access, seen, answer in ((_fake_jwt(time.time() - 60), {}, None), ("a1", {}, urllib.error.HTTPError("u", 401, "Unauthorized", {}, None)), ("a1", {}, None)):
+    for access, answer, gets in ((_fake_jwt(time.time() - 60), None, 0), ("a1", urllib.error.HTTPError("u", 401, "Unauthorized", {}, None), 1), ("a1", None, None)):
         _write_codex_auth(mod.CODEX_AUTH, 86400, tokens={"access_token": access, "refresh_token": "rt-a", "account_id": "acct-A"})
-        with mock.patch.object(mod, "_codex_auth", side_effect=read_then_login), mock.patch.object(mod, "_get_retry", side_effect=answer or _capture_get(seen, _wham_payload())) as get, mock.patch(_util.URLOPEN) as opened:
+        with mock.patch.object(mod, "_codex_auth", side_effect=read_then_login), mock.patch.object(mod, "_get_retry", side_effect=answer or _capture_get({}, _wham_payload())) as get, mock.patch(_util.URLOPEN) as opened:
             try:
                 mod.query_codex()
-            except RuntimeError as exc:
-                assert (access == "a1" and answer is None, "changed accounts" in str(exc), get.call_count, opened.called, os.path.exists(mod.CODEX_CACHE)) == (False, True, int(access == "a1"), False, False), exc
+            except Exception as exc:
+                assert (type(exc).__name__, "changed accounts" in str(exc), get.call_count, opened.called, os.path.exists(mod.CODEX_CACHE)) == ("RuntimeError", True, gets, False, False), exc
             else:
-                assert (seen["headers"]["Authorization"], seen["headers"]["ChatGPT-Account-Id"], json.loads(Path(mod.CODEX_CACHE).read_text(encoding="utf-8"))["account"], opened.called) == ("Bearer a1", "acct-A", "acct-A", False)
+                assert (gets, (headers := get.call_args_list[0].args[1])["Authorization"], headers["ChatGPT-Account-Id"], json.loads(Path(mod.CODEX_CACHE).read_text(encoding="utf-8"))["account"], opened.called) == (None, "Bearer a1", "acct-A", "acct-A", False), get.call_args_list
     mod._write_cache(mod.CODEX_CACHE, _codex_payload(), None)
     Path(mod.CODEX_AUTH).write_text("{torn", encoding="utf-8")
     with mock.patch.object(mod.time, "time", return_value=time.time() + mod.CODEX_CACHE_TTL + 1), mock.patch.object(mod, "_get_retry") as get:
