@@ -44,6 +44,10 @@ def read(path, ttl, account):
     return (record, data, None) if age < ttl else (record, None, (data, int(age)))
 
 
+def cached_age(record, now):
+    return int(now - record["fetched_at"])
+
+
 def write(path, record, account) -> None:
     """Replace `path` through a fresh 0600 temp file; a failure never fails a reading."""
     folder = os.path.dirname(path) or "."

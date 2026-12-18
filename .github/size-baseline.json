@@ -6,6 +6,6 @@
   "baseline": {
     "tests/test_refresh_coordination.py": 725,
     "tests/test_usage_query_behavior.py": 518,
-    "usage_query_lib/query.py": 2431
+    "usage_query_lib/query.py": 2428
   }
 }
