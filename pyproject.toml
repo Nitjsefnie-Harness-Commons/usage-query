@@ -37,4 +37,5 @@ version = { attr = "usage_query_lib.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-p no:cacheprovider"
+# No tmp_path: xdist would make a pytest-of-<user> basetemp a killed run leaves.
+addopts = "-p no:cacheprovider -p no:tmpdir"
