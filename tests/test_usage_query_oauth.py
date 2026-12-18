@@ -133,25 +133,6 @@ def _capture_get(seen, payload):
     return fake
 
 
-def test_codex_never_reaches_for_the_codex_cli(tmp):
-    """Codex quota reads use HTTP without starting a CLI process."""
-    mod = _util.load(USAGE_QUERY, "usage_query_codex_no_subprocess")
-    mod.CODEX_AUTH = os.path.join(tmp, "auth.json")
-    original = _write_codex_auth(mod.CODEX_AUTH, 86400)
-    calls = []
-
-    def fetch(url, headers):
-        assert url == "https://chatgpt.com/backend-api/wham/usage", url
-        assert headers["Authorization"] == "Bearer " + original["tokens"]["access_token"]
-        calls.append(url)
-        payload = _wham_payload()
-        payload["rate_limit_reset_credits"] = {"available_count": 0}
-        return payload
-    with mock.patch.object(subprocess, "run", side_effect=AssertionError("Codex spawned a process")), mock.patch.object(subprocess, "Popen", side_effect=AssertionError("Codex spawned a process")), mock.patch.object(mod, "_get_retry", side_effect=fetch):
-        assert mod._codex_rate_limits()["rateLimits"]["primary"]["usedPercent"] == 95
-    assert calls == ["https://chatgpt.com/backend-api/wham/usage"]
-
-
 def test_codex_maps_the_backend_payload_into_the_rpc_shape(tmp):
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_codex_shape")
@@ -172,20 +153,18 @@ def test_codex_maps_the_backend_payload_into_the_rpc_shape(tmp):
     assert [row["label"] for row in out["_scoped"]] == ["5h:GPT-Codex-Spark", "7d:GPT-Codex-Spark"]
 
 
-def test_codex_valid_token_is_used_without_a_refresh(tmp):
+def test_codex_valid_token_is_used_without_a_refresh_or_the_codex_cli(tmp):
     mod = _util.load(USAGE_QUERY, "usage_query_codex_live_token")
-    auth = os.path.join(tmp, "auth.json")
-    original = _write_codex_auth(auth, 86400)
-    mod.CODEX_AUTH = auth
-    seen = {}
-    with mock.patch(_util.URLOPEN) as opened, mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
+    mod.CODEX_AUTH, seen, spawned = os.path.join(tmp, "auth.json"), {}, AssertionError("Codex spawned a process")
+    original = _write_codex_auth(mod.CODEX_AUTH, 86400)
+    with mock.patch(_util.URLOPEN) as opened, mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())), mock.patch.object(subprocess, "run", side_effect=spawned), mock.patch.object(subprocess, "Popen", side_effect=spawned):
         got = mod._codex_rate_limits()
     opened.assert_not_called()
     assert seen["url"] == "https://chatgpt.com/backend-api/wham/usage"
     assert seen["headers"]["Authorization"] == "Bearer " + original["tokens"]["access_token"]
     assert seen["headers"]["ChatGPT-Account-Id"] == "account-123"
     assert got["rateLimits"]["primary"]["usedPercent"] == 95.0
-    with open(auth, encoding="utf-8") as f:
+    with open(mod.CODEX_AUTH, encoding="utf-8") as f:
         assert json.load(f) == original, "a live token was rotated for nothing"
 
 
@@ -225,6 +204,26 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
     if os.name != "nt":
         assert stat.S_IMODE(os.stat(auth).st_mode) == 0o600
     assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"], "temp file left beside the credential"
+
+
+def test_a_failing_temp_file_chmod_or_removal_never_changes_a_credential_writes_outcome(tmp):
+    mod, claude = _util.load(USAGE_QUERY, "usage_query_temp_cleanup"), os.path.join(tmp, ".credentials.json")
+    mod.KIMI_CRED, mod.CODEX_AUTH = os.path.join(tmp, "kimi-code.json"), os.path.join(tmp, "auth.json")
+    _write_kimi_cred(mod.KIMI_CRED, {"refresh_token": "refresh-token-old"})
+    codex = _write_codex_auth(mod.CODEX_AUTH, -60)
+    for path, write in ((claude, lambda: mod._replace_claude_cred({"access_token": "rotated"}, claude, os.path.join(tmp, ".credentials.t.rotation"))),
+                        (mod.KIMI_CRED, lambda: mod._persist_kimi_cred({"refresh_token": "refresh-token-old"}, {"access_token": "rotated"}, {})),
+                        (mod.CODEX_AUTH, lambda: mod._persist_codex_cred(codex, {"access_token": "rotated"}, {}))):
+        with mock.patch.object(os, "chmod", side_effect=OSError("chmod")):
+            write()
+        assert "rotated" in Path(path).read_text(encoding="utf-8"), path
+        try:
+            with mock.patch.object(os, "replace", side_effect=OSError("replace")), mock.patch.object(os, "remove", side_effect=OSError("remove")):
+                write()
+        except OSError as exc:
+            assert str(exc) == "replace", f"{path}: the temp file's failed removal hid the write's own error"
+        else:
+            raise AssertionError(f"{path}: a failed replace went unreported")
 
 
 def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):

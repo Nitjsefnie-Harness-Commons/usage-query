@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import _util
-from test_refresh_coordination import WAIT, contend, fake_clock, started
+from test_refresh_coordination import WAIT, aged_then_touched, contend, fake_clock, started
 from test_usage_query_oauth import _write_codex_auth, _write_kimi_cred
 
 QUERY = _util.script("query.py")
@@ -81,19 +81,20 @@ def test_a_holder_stopped_past_the_stale_age_keeps_its_lock(tmp):
                 raise AssertionError(f"{take}: a second run took a lock a live run holds")
 
 
-def test_a_release_leaves_a_lock_reclaimed_from_under_it(tmp):
-    mod, lock, storage = claude_home(tmp, "locks_release")
+def test_a_release_leaves_a_lock_reclaimed_from_under_it_and_the_rest_renewed_and_released(tmp):
+    mod, lock, _ = claude_home(tmp, "locks_release")
+    current, legacy = os.path.join(tmp, ".oauth_refresh.lock"), tmp + ".lock"
     for gone in (True, False):
         with mod._claude_accounts_lock(os.path.dirname(lock)):
             os.remove(lock)
             if not gone:
                 Path(lock).write_text("2 0 switcher\n", encoding="utf-8")
-        with mock.patch.object(mod.locks, "LOCK_HEARTBEAT", 0.01), mod._claude_storage_write_lock():
-            os.rmdir(storage)  # Claude Code's reclaim: on ext4 its new directory gets our freed inode
+        with mock.patch.object(mod.locks, "LOCK_HEARTBEAT", 0.01), mod._claude_code_refresh_lock():
+            os.rmdir(current)  # Claude Code's reclaim: on ext4 its new directory gets our freed inode
             if not gone:
-                os.mkdir(storage)
-                time.sleep(0.1)  # heartbeats pass while the other holder has it
-        assert (os.path.exists(lock), os.path.isdir(storage)) == (not gone, not gone), gone
+                os.mkdir(current)
+            assert aged_then_touched(legacy) and aged_then_touched(legacy), "a touch of a reclaimed lock stopped the heartbeat"  # twice: a beat already past `current` when it went renews `legacy` once
+        assert (os.path.exists(lock), os.path.isdir(current), os.path.exists(legacy)) == (not gone, not gone, False), gone
     assert Path(lock).read_text(encoding="utf-8") == "2 0 switcher\n"
 
 
