@@ -157,13 +157,8 @@ def test_codex_valid_token_is_used_without_a_refresh_or_the_codex_cli(tmp):
     original = _write_codex_auth(mod.CODEX_AUTH, 86400)
     with mock.patch(_util.URLOPEN) as opened, mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())), mock.patch.object(subprocess, "run", side_effect=spawned), mock.patch.object(subprocess, "Popen", side_effect=spawned):
         got = mod._codex_rate_limits()
-    opened.assert_not_called()
-    assert seen["url"] == "https://chatgpt.com/backend-api/wham/usage"
-    assert seen["headers"]["Authorization"] == "Bearer " + original["tokens"]["access_token"]
-    assert seen["headers"]["ChatGPT-Account-Id"] == "account-123"
-    assert got["rateLimits"]["primary"]["usedPercent"] == 95.0
-    with open(mod.CODEX_AUTH, encoding="utf-8") as f:
-        assert json.load(f) == original, "a live token was rotated for nothing"
+    assert (opened.called, seen["url"], seen["headers"]["Authorization"], seen["headers"]["ChatGPT-Account-Id"], got["rateLimits"]["primary"]["usedPercent"]) == (False, "https://chatgpt.com/backend-api/wham/usage", "Bearer " + original["tokens"]["access_token"], "account-123", 95.0), seen
+    assert json.loads(Path(mod.CODEX_AUTH).read_text(encoding="utf-8")) == original, "a live token was rotated for nothing"
 
 
 def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
@@ -182,13 +177,12 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
         return _FakeResponse({"id_token": "id-token-new", "access_token": "access-token-new", "refresh_token": "refresh-token-new"})
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
         got = mod._codex_rate_limits()
-    assert sent["url"] == mod.CODEX_OAUTH_TOKEN_URL
-    assert sent["body"] == {"client_id": mod.CODEX_OAUTH_CLIENT_ID, "grant_type": "refresh_token", "refresh_token": "refresh-token-old"}
+    assert (sent["url"], sent["body"]) == (mod.CODEX_OAUTH_TOKEN_URL, {"client_id": mod.CODEX_OAUTH_CLIENT_ID, "grant_type": "refresh_token", "refresh_token": "refresh-token-old"}), sent
     assert seen["headers"]["Authorization"] == "Bearer access-token-new"
     assert got["rateLimits"]["planType"] == "pro"
     stored = json.loads(Path(auth).read_text(encoding="utf-8"))
     assert stored["tokens"] == {"id_token": "id-token-new", "access_token": "access-token-new", "refresh_token": "refresh-token-new", "account_id": "account-123"}, "the rotated set (its refresh_token included) did not land on disk"
-    assert (stored["auth_mode"], stored["keep_me"], stored["added_meanwhile"]) == ("chatgpt", "untouched", "kept") and stored["last_refresh"] > "2026-01-01T00:00:00.000000Z" and stored["last_refresh"].endswith("Z"), stored
+    assert (stored["auth_mode"], stored["keep_me"], stored["added_meanwhile"], stored["last_refresh"] > "2026-01-01T00:00:00.000000Z", stored["last_refresh"].endswith("Z")) == ("chatgpt", "untouched", "kept", True, True), stored
     if os.name != "nt":
         assert stat.S_IMODE(os.stat(auth).st_mode) == 0o600
     assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"], "temp file left beside the credential"
@@ -311,7 +305,8 @@ def test_codex_serves_a_cached_reading_only_to_the_account_it_was_fetched_for(tm
 
 
 def test_a_codex_login_after_the_account_read_never_files_one_accounts_reading_under_the_other(tmp):
-    """A stale token's refresh re-read sees the login and fails the run, caching nothing; a live one is fetched and cached as the account first read."""
+    """A refresh re-read (a stale token's, or a 401's) sees the login and fails the run, caching nothing; a live token is
+    fetched and cached as the account first read; an unreadable auth.json's own error is the fetch's, beside the stale reading."""
     mod = _util.load(USAGE_QUERY, "usage_query_codex_login_mid_run")
     mod.CODEX_AUTH, mod.CODEX_CACHE, read = os.path.join(tmp, "auth.json"), os.path.join(tmp, "codex.cache"), mod._codex_auth
 
@@ -319,15 +314,20 @@ def test_a_codex_login_after_the_account_read_never_files_one_accounts_reading_u
         full = read()
         _write_codex_auth(mod.CODEX_AUTH, 86400, tokens={"access_token": "b1", "account_id": "acct-B"})
         return full
-    for access, seen in ((_fake_jwt(time.time() - 60), {}), ("a1", {})):
+    for access, seen, answer in ((_fake_jwt(time.time() - 60), {}, None), ("a1", {}, urllib.error.HTTPError("u", 401, "Unauthorized", {}, None)), ("a1", {}, None)):
         _write_codex_auth(mod.CODEX_AUTH, 86400, tokens={"access_token": access, "refresh_token": "rt-a", "account_id": "acct-A"})
-        with mock.patch.object(mod, "_codex_auth", side_effect=read_then_login), mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())), mock.patch(_util.URLOPEN) as opened:
+        with mock.patch.object(mod, "_codex_auth", side_effect=read_then_login), mock.patch.object(mod, "_get_retry", side_effect=answer or _capture_get(seen, _wham_payload())) as get, mock.patch(_util.URLOPEN) as opened:
             try:
                 mod.query_codex()
             except RuntimeError as exc:
-                assert access != "a1" and "changed accounts" in str(exc) and not (seen or opened.called or os.path.exists(mod.CODEX_CACHE)), exc
+                assert (access == "a1" and answer is None, "changed accounts" in str(exc), get.call_count, opened.called, os.path.exists(mod.CODEX_CACHE)) == (False, True, int(access == "a1"), False, False), exc
             else:
                 assert (seen["headers"]["Authorization"], seen["headers"]["ChatGPT-Account-Id"], json.loads(Path(mod.CODEX_CACHE).read_text(encoding="utf-8"))["account"], opened.called) == ("Bearer a1", "acct-A", "acct-A", False)
+    mod._write_cache(mod.CODEX_CACHE, _codex_payload(), None)
+    Path(mod.CODEX_AUTH).write_text("{torn", encoding="utf-8")
+    with mock.patch.object(mod.time, "time", return_value=time.time() + mod.CODEX_CACHE_TTL + 1), mock.patch.object(mod, "_get_retry") as get:
+        got = mod.query_codex()
+    assert (got["_stale_error"].split(":")[0], got["five_hour"]["pct"], get.called) == ("JSONDecodeError", 20, False), got
 
 
 def test_codex_usage_url_follows_the_configured_base(tmp):
@@ -405,7 +405,7 @@ def test_codex_names_the_banked_resets_from_the_credit_endpoint(tmp):
     assert [c["id"] for c in banked] == ["RateLimitResetCredit_abc"]
     assert banked[0]["expiresAt"] == "2026-10-05T06:19:12Z"  # Stored in the app-server spelling: the wire's snake_case stops here, so the normalizer reads one shape whichever route filled the cache.
     out = mod._normalize_codex(got)
-    assert out["_reset_credits"][0]["title"] == "Full reset" and "2026-10-05" in out["_reset_credits"][0]["expires_at"], out
+    assert (out["_reset_credits"][0]["title"], "2026-10-05" in out["_reset_credits"][0]["expires_at"]) == ("Full reset", True), out
 
 
 def test_codex_credit_detail_is_not_fetched_when_there_is_nothing_to_name(tmp):
