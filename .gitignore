@@ -88,6 +88,7 @@
 !/tests/test_login_during_refresh.py
 !/tests/test_openrouter_balance.py
 !/tests/test_refresh_coordination.py
+!/tests/test_run_sweep.py
 !/tests/test_skip_rule.py
 !/tests/test_stale_error.py
 !/tests/test_terminal_text.py
