@@ -396,16 +396,20 @@ and their rotated credentials are atomically written back. A Kimi or Codex
 refresh holds an OS lock on `kimi-code.json.usage-query.oslock` or
 `auth.json.usage-query.oslock` beside the credential file across re-reading it,
 the token request and the write, waiting up to 30 seconds; a run that waited
-re-reads the rotated pair instead of spending the consumed refresh token. The
-kernel drops the lock when its holder ends, so it never goes stale and the file
-stays in place. Neither client takes that lock, so the write re-reads the
-credential file just before writing the temp file that replaces it, and applies
-the rotated pair to that content only while its refresh token is still empty or
-the one the refresh sent. A `kimi login` or `codex login` that rewrote the file
-during the refresh is left as it is: the run uses the rotated access token once,
-and `errors` reports under `kimi` or `codex` that the rotated pair was not
-saved, a line the table output prints beside the provider's rows. This narrows
-the window between the re-read and the replace; it does not close it.
+re-reads the rotated pair instead of spending the consumed refresh token. A
+Codex run reads `auth.json` once for its token, its account header and its
+cache key; when the refresh's re-read names another account (a `codex login`
+since that read), the run fails with "changed accounts" and caches nothing,
+and the next run uses the new login. The kernel drops the lock when its holder
+ends, so it never goes stale and the file stays in place. Neither client takes
+that lock, so the write re-reads the credential file just before writing the
+temp file that replaces it, and applies the rotated pair to that content only
+while its refresh token is still empty or the one the refresh sent. A
+`kimi login` or `codex login` that rewrote the file during the refresh is left
+as it is: the run uses the rotated access token once, and `errors` reports under
+`kimi` or `codex` that the rotated pair was not saved, a line the table output
+prints beside the provider's rows. This narrows the window between the re-read
+and the replace; it does not close it.
 
 Codex is read from `$CODEX_HOME/auth.json` and the ChatGPT backend directly, and
 deliberately **without starting `codex app-server`**: booting the CLI to answer
