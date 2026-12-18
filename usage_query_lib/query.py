@@ -1747,16 +1747,18 @@ def _persist_codex_cred(full, resp, errors):
 
 
 def _codex_refresh(full, errors):
-    """Run codex's refresh grant and persist the rotated set; returns the fresh
-    access token. usage-query's own contenders serialize on a lock beside
-    auth.json and re-read it: an access token another one rotated in since
-    `full` was read is used instead of spending the consumed refresh token."""
+    """Run codex's refresh grant and persist the rotated set; returns the fresh access token. usage-query's contenders
+    serialize on a lock beside auth.json and re-read it: a token another rotated in since `full` was read is used instead
+    of spending the consumed refresh token, and a re-read naming another account raises."""
     with locks.own_lock(CODEX_AUTH, "Codex refresh"):
-        sent = (full.get("tokens") or {}).get("access_token")
+        sent = full.get("tokens") or {}
         full = _codex_auth()
-        access = (full.get("tokens") or {}).get("access_token")
+        tokens = full.get("tokens") or {}
+        if tokens.get("account_id") != sent.get("account_id"):
+            raise RuntimeError("Codex auth.json changed accounts during the run; its new login serves the next run")
+        access = tokens.get("access_token")
         exp = _jwt_expiry(access or "")
-        if access and access != sent and (
+        if access and access != sent.get("access_token") and (
                 exp is None or exp - time.time() > CODEX_EXPIRY_MARGIN):
             return access
         return _codex_refresh_locked(full, errors)
@@ -1885,20 +1887,18 @@ def _codex_rpc_shape(payload):
     return out
 
 
-def _codex_rate_limits(errors=None):
-    """Codex ChatGPT limits, read straight from the backend with Codex's own
-    stored OAuth credentials — no `codex` process is started (see the module
-    docstring for why). A 401 on a token we did not just refresh is treated as
-    "stale despite its exp": refresh once, retry once, then give up.
-    """
-    full = _codex_auth()
+def _codex_rate_limits(errors=None, full=None):
+    """Codex ChatGPT limits from the backend, with Codex's stored OAuth credentials and no `codex` process, for the
+    caller's auth.json read `full` (or its error). A 401 on a token not just refreshed is "stale despite its exp":
+    refresh and retry once."""
+    full = _codex_auth() if full is None else full
+    if isinstance(full, Exception):
+        raise full
     token, refreshed = _codex_access_token(full, errors)
     url = _codex_usage_url()
     account = (full.get("tokens") or {}).get("account_id") or ""
     while True:
-        headers = {"Authorization": f"Bearer {token}",
-                   "User-Agent": CODEX_UA,
-                   "Accept": "application/json"}
+        headers = {"Authorization": f"Bearer {token}", "User-Agent": CODEX_UA, "Accept": "application/json"}
         if account:
             headers["ChatGPT-Account-Id"] = account
         try:
@@ -2187,22 +2187,22 @@ def _banked_spend_note(name, route):
 def query_codex(errors=None):
     """Normalized Codex quota windows, with fresh-cache and stale fallback.
 
-    A failed live fetch serves the last cached payload however stale, tagged
-    with '_stale_age' (seconds) and '_stale_error' (the failure, as
-    '<ExceptionType>: <message>', the form `errors` uses); raises if none.
-    A usage 429 (a refresh's is raised from None) holds off later runs (serve_held).
-    A machine with no Codex credentials raises ProviderNotConfigured before
-    the cache is read, so a removed install's leftover cache never reports."""
+    A failed live fetch serves the last cached payload however stale, tagged with '_stale_age' (seconds) and
+    '_stale_error' ('<ExceptionType>: <message>', as in `errors`); raises if none. A usage 429 (a refresh's is raised
+    from None) holds off later runs (serve_held). A machine with no Codex credentials raises ProviderNotConfigured
+    before the cache is read, so a removed install's leftover cache never reports."""
     _require_configured("Codex", CODEX_AUTH)
+    full = account = None
     try:
-        account = _codex_auth()["tokens"]["account_id"]
-    except Exception:
-        account = None
+        full = _codex_auth()
+        account = full["tokens"]["account_id"]
+    except Exception as e:  # the fetch re-raises it
+        full = e if full is None else full
     c, data, stale = cache_store.read(CODEX_CACHE, CODEX_CACHE_TTL, account)
     data, stale_age, stale_error = cache_store.serve_held(c, data, stale)
     if data is None:
         try:
-            data = _codex_rate_limits(errors)
+            data = _codex_rate_limits(errors, full)
             _write_cache(CODEX_CACHE, data, account)
         except Exception as e:
             cache_store.back_off_on_429(CODEX_CACHE, c, account, e)

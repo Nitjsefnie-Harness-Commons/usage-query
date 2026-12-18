@@ -170,11 +170,9 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
     """The Codex access token lives ~10 days, so a machine that has not run
     codex for a fortnight has a stale one. OpenAI rotates the refresh_token, so
     the rotated set must land on disk or codex's own next refresh fails."""
-    mod = _util.load(USAGE_QUERY, "usage_query_codex_refresh")
-    auth = os.path.join(tmp, "auth.json")
-    _write_codex_auth(auth, -60)
+    mod, auth, sent, seen = _util.load(USAGE_QUERY, "usage_query_codex_refresh"), os.path.join(tmp, "auth.json"), {}, {}
     mod.CODEX_AUTH = auth
-    sent = {}
+    _write_codex_auth(auth, -60)
 
     def fake_urlopen(req, timeout=None):
         del timeout
@@ -182,23 +180,15 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
         sent["body"] = json.loads(req.data.decode("utf-8"))
         _write_codex_auth(auth, -60, tokens={"refresh_token": "", "account_id": "account-123"}, added_meanwhile="kept")
         return _FakeResponse({"id_token": "id-token-new", "access_token": "access-token-new", "refresh_token": "refresh-token-new"})
-    seen = {}
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())):
         got = mod._codex_rate_limits()
     assert sent["url"] == mod.CODEX_OAUTH_TOKEN_URL
     assert sent["body"] == {"client_id": mod.CODEX_OAUTH_CLIENT_ID, "grant_type": "refresh_token", "refresh_token": "refresh-token-old"}
     assert seen["headers"]["Authorization"] == "Bearer access-token-new"
     assert got["rateLimits"]["planType"] == "pro"
-    with open(auth, encoding="utf-8") as f:
-        stored = json.load(f)
-    assert stored["tokens"]["access_token"] == "access-token-new"
-    assert stored["tokens"]["refresh_token"] == "refresh-token-new", "the consumed refresh_token was left on disk"
-    assert stored["tokens"]["id_token"] == "id-token-new"
-    assert stored["tokens"]["account_id"] == "account-123"
-    assert stored["auth_mode"] == "chatgpt"
-    assert stored["keep_me"] == "untouched" and stored["added_meanwhile"] == "kept"
-    assert stored["last_refresh"] > "2026-01-01T00:00:00.000000Z"
-    assert stored["last_refresh"].endswith("Z")
+    stored = json.loads(Path(auth).read_text(encoding="utf-8"))
+    assert stored["tokens"] == {"id_token": "id-token-new", "access_token": "access-token-new", "refresh_token": "refresh-token-new", "account_id": "account-123"}, "the rotated set (its refresh_token included) did not land on disk"
+    assert (stored["auth_mode"], stored["keep_me"], stored["added_meanwhile"]) == ("chatgpt", "untouched", "kept") and stored["last_refresh"] > "2026-01-01T00:00:00.000000Z" and stored["last_refresh"].endswith("Z"), stored
     if os.name != "nt":
         assert stat.S_IMODE(os.stat(auth).st_mode) == 0o600
     assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"], "temp file left beside the credential"
@@ -223,13 +213,10 @@ def test_a_failing_temp_file_chmod_or_removal_never_changes_a_credential_writes_
 
 
 def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
-    """`exp` says live, the backend says 401 -- a revoked or server-rotated
-    token. One refresh, one retry, and no loop."""
-    mod = _util.load(USAGE_QUERY, "usage_query_codex_401")
-    auth = os.path.join(tmp, "auth.json")
-    _write_codex_auth(auth, 86400)
+    """`exp` says live, the backend says 401 -- a revoked or server-rotated token. One refresh, one retry, and no loop."""
+    mod, auth, calls = _util.load(USAGE_QUERY, "usage_query_codex_401"), os.path.join(tmp, "auth.json"), []
     mod.CODEX_AUTH = auth
-    calls = []
+    _write_codex_auth(auth, 86400)
 
     def fake_urlopen(req, timeout=None):
         del timeout, req
@@ -323,6 +310,26 @@ def test_codex_serves_a_cached_reading_only_to_the_account_it_was_fetched_for(tm
         raise AssertionError("acct-B's stale reading was served to acct-A")
 
 
+def test_a_codex_login_after_the_account_read_never_files_one_accounts_reading_under_the_other(tmp):
+    """A stale token's refresh re-read sees the login and fails the run, caching nothing; a live one is fetched and cached as the account first read."""
+    mod = _util.load(USAGE_QUERY, "usage_query_codex_login_mid_run")
+    mod.CODEX_AUTH, mod.CODEX_CACHE, read = os.path.join(tmp, "auth.json"), os.path.join(tmp, "codex.cache"), mod._codex_auth
+
+    def read_then_login():
+        full = read()
+        _write_codex_auth(mod.CODEX_AUTH, 86400, tokens={"access_token": "b1", "account_id": "acct-B"})
+        return full
+    for access, seen in ((_fake_jwt(time.time() - 60), {}), ("a1", {})):
+        _write_codex_auth(mod.CODEX_AUTH, 86400, tokens={"access_token": access, "refresh_token": "rt-a", "account_id": "acct-A"})
+        with mock.patch.object(mod, "_codex_auth", side_effect=read_then_login), mock.patch.object(mod, "_get_retry", side_effect=_capture_get(seen, _wham_payload())), mock.patch(_util.URLOPEN) as opened:
+            try:
+                mod.query_codex()
+            except RuntimeError as exc:
+                assert access != "a1" and "changed accounts" in str(exc) and not (seen or opened.called or os.path.exists(mod.CODEX_CACHE)), exc
+            else:
+                assert (seen["headers"]["Authorization"], seen["headers"]["ChatGPT-Account-Id"], json.loads(Path(mod.CODEX_CACHE).read_text(encoding="utf-8"))["account"], opened.called) == ("Bearer a1", "acct-A", "acct-A", False)
+
+
 def test_codex_usage_url_follows_the_configured_base(tmp):
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_codex_url")
@@ -355,10 +362,7 @@ def test_codex_flag_queries_only_codex(tmp):
         output = io.StringIO()
         with redirect_stdout(output):
             rc = mod.main(["--codex", "--json"])
-    assert rc == 0
-    assert set(json.loads(output.getvalue())["usage"]) == {"codex"}
-    claude.assert_not_called()
-    kimi.assert_not_called()
+    assert (rc, set(json.loads(output.getvalue())["usage"]), claude.called, kimi.called) == (0, {"codex"}, False, False)
 
 
 def _codex_credit_detail(expires="2026-10-05T06:19:12Z"):
@@ -401,8 +405,7 @@ def test_codex_names_the_banked_resets_from_the_credit_endpoint(tmp):
     assert [c["id"] for c in banked] == ["RateLimitResetCredit_abc"]
     assert banked[0]["expiresAt"] == "2026-10-05T06:19:12Z"  # Stored in the app-server spelling: the wire's snake_case stops here, so the normalizer reads one shape whichever route filled the cache.
     out = mod._normalize_codex(got)
-    assert out["_reset_credits"][0]["title"] == "Full reset"
-    assert "2026-10-05" in out["_reset_credits"][0]["expires_at"]
+    assert out["_reset_credits"][0]["title"] == "Full reset" and "2026-10-05" in out["_reset_credits"][0]["expires_at"], out
 
 
 def test_codex_credit_detail_is_not_fetched_when_there_is_nothing_to_name(tmp):
@@ -414,8 +417,7 @@ def test_codex_credit_detail_is_not_fetched_when_there_is_nothing_to_name(tmp):
     fake, calls = _codex_routing_get({"https://chatgpt.com/backend-api/wham/usage": payload})
     with mock.patch.object(mod, "_get_retry", side_effect=fake):
         got = mod._codex_rate_limits()
-    assert calls == ["https://chatgpt.com/backend-api/wham/usage"]
-    assert got["rateLimitResetCredits"]["availableCount"] == 0
+    assert (calls, got["rateLimitResetCredits"]["availableCount"]) == (["https://chatgpt.com/backend-api/wham/usage"], 0)
 
 
 def test_codex_credit_detail_failure_still_reports_the_windows(tmp):
@@ -427,9 +429,7 @@ def test_codex_credit_detail_failure_still_reports_the_windows(tmp):
     fake, calls = _codex_routing_get({"https://chatgpt.com/backend-api/wham/usage": _wham_payload(), "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits": RuntimeError("credit endpoint is down")})
     with mock.patch.object(mod, "_get_retry", side_effect=fake):
         got = mod._codex_rate_limits()
-    assert len(calls) == 2
-    assert got["rateLimitResetCredits"] == {"availableCount": 1}
-    assert mod._normalize_codex(got)["_reset_credits_available"] == 1
+    assert (len(calls), got["rateLimitResetCredits"], mod._normalize_codex(got)["_reset_credits_available"]) == (2, {"availableCount": 1}, 1)
 
 
 def test_codex_keeps_the_detail_of_every_spendable_banked_reset(tmp):
