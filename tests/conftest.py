@@ -1,14 +1,11 @@
-"""Each test's isolated `tmp` directory and the skip rule, as tests/_util.py's runner gave them."""
+"""Each test's isolated `tmp` directory, the sweep of killed runs' directories, and the skip rule."""
 import os
 import tempfile
-from pathlib import Path
 from unittest import mock
 
 import pytest  # pylint: disable=import-error
 
 import _util
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -18,8 +15,9 @@ def run_dir():
     os.dup2(devnull, 0)  # a test's subprocesses inherit it
     os.close(devnull)
     try:
-        with tempfile.TemporaryDirectory(prefix="usagequerytests_") as run:
-            yield os.path.realpath(run)
+        _util.sweep_dead_runs(tempfile.gettempdir())
+        with _util.run_directory() as run:
+            yield run
     finally:
         os.dup2(stdin, 0)
         os.close(stdin)
@@ -30,7 +28,7 @@ def tmp(request, monkeypatch, run_dir):
     """The test's own directory, resolved (macOS /var is /private/var), as HOME and the temp dir."""
     path = os.path.join(run_dir, request.function.__name__)
     os.makedirs(path, exist_ok=True)
-    monkeypatch.chdir(ROOT)
+    monkeypatch.chdir(_util._PROJECT_ROOT)
     with mock.patch.dict(os.environ, {"HOME": path, "USERPROFILE": path}), mock.patch.object(tempfile, "tempdir", path):  # restores all of os.environ
         yield path
 
