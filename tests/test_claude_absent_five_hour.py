@@ -1,7 +1,6 @@
 """A Claude plan without a 5h limit reports no 5h window, not a 0% one."""
 import json
 import os
-import sys
 from unittest import mock
 
 import _util
@@ -57,7 +56,3 @@ def test_session_window_from_either_source_keeps_five_hour(tmp):
             with serving(http, five_hour, limits, tokens=("live-token",)):
                 rc, text, _ = run(mod)
             assert any(line.split()[1:2] == ["5h"] for line in text.splitlines() if line.startswith("Claude")), (label, text)
-
-
-if __name__ == "__main__":
-    sys.exit(_util.runner(_util.collect(globals()), "claudeabsent5h_"))

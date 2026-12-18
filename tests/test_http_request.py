@@ -102,7 +102,3 @@ def test_only_a_failure_before_the_request_was_handed_over_counts_as_never_sent(
     after = [TimeoutError("The read operation timed out"), unsent(ConnectionResetError(104, "reset")), unsent(OSError(errno.EACCES, "denied")), unsent("network unreachable"), RuntimeError("boom"), urllib.error.HTTPError("https://token.invalid/", 400, "Bad Request", {}, None), unsent(ssl.SSLError("handshake"))]
     assert [error for error in map(unsent, before) if not http.never_sent(error)] == [], "a failure before sending stayed an error"
     assert [error for error in after if http.never_sent(error)] == [], "a failure that may have sent the token counts as never sent"
-
-
-if __name__ == "__main__":
-    raise SystemExit(_util.runner(_util.collect(globals()), tmp_prefix="usagequeryhttprequest_"))

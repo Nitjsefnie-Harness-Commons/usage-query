@@ -4,15 +4,13 @@ import contextlib
 import io
 import json
 import os
-import sys
 import time
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _util  # noqa: E402
+import _util
 
 
 USAGE_QUERY = os.path.join(_util.SCRIPTS, "query.py")
@@ -518,11 +516,3 @@ def test_zai_query_reads_the_clock_once_for_billing_and_label(tmp):
     with _zai_sources(mod, files=(key_file,)), mock.patch.object(mod, "ZAI_CACHE", os.path.join(tmp, "zai-cache.json")), mock.patch.object(mod, "ZAI_RESETS_CACHE", os.path.join(tmp, "zai-resets.json")), mock.patch.object(mod, "_get_retry", side_effect=lambda *a, **k: _zai_envelope()), mock.patch.object(mod, "_zai_billing_status", billing), mock.patch.object(mod, "_zai_peak_note", note):
         mod.query_zai()
     assert seen["billing"] is not None and seen["billing"] == seen["note"]
-
-
-def main():
-    return _util.runner(_util.collect(globals()), tmp_prefix="usagequerybehavior_")
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

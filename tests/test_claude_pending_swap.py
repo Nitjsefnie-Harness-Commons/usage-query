@@ -1,6 +1,5 @@
 """Pending switch state pauses Claude requests and serves cached readings; each reading stays its own account's."""
 import json
-import sys
 import time
 from pathlib import Path
 from unittest import mock
@@ -219,7 +218,3 @@ def test_a_switch_during_the_token_read_files_no_reading_under_the_wrong_account
             got = run_json(mod)[3]
         assert (got["usage"]["claude"]["five_hour"]["pct"], got["claude_accounts"]["alpha"]["live"], got["claude_accounts"]["alpha"]["five_hour"]["pct"]) == (77, True, 10), got
         assert http.calls == [("usage", "Bearer live-token"), ("usage", "Bearer live-token"), ("usage", "Bearer other-token"), ("probe", "other-token"), ("usage", "Bearer limited-token"), ("usage", "Bearer limited-token"), ("probe", "limited-token"), ("usage", "Bearer live-token"), ("usage", "Bearer beta-token"), ("usage", "Bearer beta-token"), ("usage", "Bearer live-token"), ("usage", "Bearer other-token")]
-
-
-if __name__ == "__main__":
-    sys.exit(_util.runner(_util.collect(globals()), "claudependingswap_"))

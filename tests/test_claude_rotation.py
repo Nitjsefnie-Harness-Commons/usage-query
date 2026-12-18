@@ -4,7 +4,6 @@ import errno
 import fnmatch
 import json
 import os
-import sys
 from pathlib import Path
 from unittest import mock
 
@@ -132,7 +131,3 @@ def test_a_pair_saved_to_a_tokenless_stash_goes_to_that_stash_alone_and_a_temp_s
             assert "refreshToken" not in json.loads((accounts / "beta.json").read_text(encoding="utf-8"))["claudeAiOauth"] and pending(accounts) == ["rotation", "tmp"], "another tokenless file took the pair"
             assert mod._claude_access_token(str(accounts / "alpha.json"), {}) == "new-access" and http.calls == [("refresh", "live-token-refresh")] and pending(accounts) == [], http.calls
             assert json.loads((accounts / "alpha.json").read_text(encoding="utf-8"))["claudeAiOauth"]["refreshToken"] == "new-refresh"
-
-
-if __name__ == "__main__":
-    sys.exit(_util.runner(_util.collect(globals()), "clauderotation_"))

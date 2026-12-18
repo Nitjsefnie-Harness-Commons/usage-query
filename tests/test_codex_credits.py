@@ -6,12 +6,10 @@ so a reading that reports only the window tells a dispatcher the lane is dead
 while Codex keeps answering.
 """
 import json
-import os
-import sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _util  # noqa: E402
-from test_banked_resets_display import _main_text  # noqa: E402
-from test_usage_query_oauth import _wham_payload  # noqa: E402
+
+import _util
+from test_banked_resets_display import _main_text
+from test_usage_query_oauth import _wham_payload
 
 USAGE_QUERY = _util.script("query.py")
 
@@ -104,11 +102,3 @@ def test_a_window_under_100_keeps_its_pace_flag(tmp):
     text = _main_text(mod, codex=_result(mod, payload))
     weekly = _weekly_row(text)
     assert "SPENT" not in weekly, text
-
-
-def main():
-    return _util.runner(_util.collect(globals()), "usagequerycredits_")
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

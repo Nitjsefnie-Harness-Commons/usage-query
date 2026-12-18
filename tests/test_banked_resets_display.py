@@ -9,17 +9,12 @@ test_usage_query_oauth); this suite is about how the blocks RENDER.
 """
 import io
 import json
-import os
-import sys
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _util  # noqa: E402
-from test_usage_query_behavior import _frozen_clock, _load  # noqa: E402
-from test_zai_weekly_resets import (  # noqa: E402
-    _entry, _local, _query, _reset_envelope)
+from test_usage_query_behavior import _frozen_clock, _load
+from test_zai_weekly_resets import _entry, _local, _query, _reset_envelope
 
 
 # Codex's expiry below (2026-10-29 19:56 UTC) read from this moment, so the assertions can name a fixed duration.
@@ -229,11 +224,3 @@ def test_claude_and_kimi_report_no_banked_resets(tmp):
         assert all(row[7] == "" for row in rows), (name, rows)
     text = _main_text(mod)
     assert "banked" not in text
-
-
-def main():
-    return _util.runner(_util.collect(globals()), tmp_prefix="usagequerybankeddisplay_")
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

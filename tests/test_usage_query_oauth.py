@@ -6,7 +6,6 @@ import json
 import os
 import stat
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.parse
@@ -14,9 +13,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _util  # noqa: E402
-from test_claude_accounts import Response as _FakeResponse  # noqa: E402
+import _util
+from test_claude_accounts import Response as _FakeResponse
 
 USAGE_QUERY = os.path.join(_util.SCRIPTS, "query.py")
 
@@ -462,11 +460,3 @@ def test_codex_survives_a_reset_credit_summary_with_no_detail(tmp):
     got = mod._normalize_codex(payload)
     assert got["_reset_credits_available"] == 1
     assert got.get("_reset_credits") in (None, [])
-
-
-def main():
-    return _util.runner(_util.collect(globals()), "usagequeryoauth_")
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

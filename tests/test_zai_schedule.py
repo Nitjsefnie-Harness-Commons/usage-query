@@ -65,11 +65,3 @@ def test_state_schedule_and_billing_line_follow_the_constants(tmp):
         peak, nxt = state == "peak", "off-peak" if state == "peak" else "peak"
         want = ({"state": state, "multiplier": 1.0 if peak else 0.5, "peak_hours": hours[0], "off_peak_hours": hours[1], "next_transition": {"state": nxt, "at": at, "in": within}}, f"z.ai billing: {state} {1 if peak else 0.5}x now; peak {hours[0]}; off-peak {hours[1]}; next {nxt} starts {at[:10]} {at[11:16]} {hours[0].rsplit(' ', 1)[1]} (in {within}){promo}.", True)
         assert ({key: status[key] for key in want[0]}, note, status["promotion"]["active"] is bool(promo)) == want, (moment, note)
-
-
-def main():
-    return _util.runner(_util.collect(globals()), tmp_prefix="usagequeryzaischedule_")
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -87,7 +87,3 @@ def test_an_out_of_range_hold_is_ignored_and_an_unwritable_cache_still_names_its
         Path(cache).write_text(json.dumps({"fetched_at": time.time() - 600, "data": PAYLOAD, "backoff": {"streak": 1, "until": until}, "account": account}), encoding="utf-8")
         got, get = query(mod, cache, cred, lambda *_: PAYLOAD)
         assert get.call_count == (0 if held else 1) and ("backing off" in got.get("_stale_error", "")) is held, (until, got)
-
-
-if __name__ == "__main__":
-    raise SystemExit(_util.runner(_util.collect(globals()), "usagequerycachestore_"))
