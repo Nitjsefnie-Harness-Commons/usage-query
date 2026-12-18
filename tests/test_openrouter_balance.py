@@ -4,7 +4,6 @@ import json
 import os
 import signal
 import subprocess
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -226,7 +225,3 @@ def test_invalid_json_or_balance_is_an_error(tmp):
         got = json.loads(raw)
         assert rc == 1 and "openrouter" not in got, raw
         assert set(got["errors"]) == {"openrouter"}
-
-
-if __name__ == "__main__":
-    sys.exit(_util.runner(_util.collect(globals()), "openrouterbalance_"))

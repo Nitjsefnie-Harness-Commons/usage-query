@@ -73,6 +73,7 @@
 # ─── tests ───
 !/tests/
 !/tests/_util.py
+!/tests/conftest.py
 !/tests/test_banked_resets_display.py
 !/tests/test_cache_store.py
 !/tests/test_claude_absent_five_hour.py
@@ -87,6 +88,7 @@
 !/tests/test_login_during_refresh.py
 !/tests/test_openrouter_balance.py
 !/tests/test_refresh_coordination.py
+!/tests/test_skip_rule.py
 !/tests/test_stale_error.py
 !/tests/test_terminal_text.py
 !/tests/test_package_contract.py

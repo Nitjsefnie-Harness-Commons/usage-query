@@ -70,7 +70,3 @@ def test_a_reading_renders_its_labels_errors_and_notes_escaped_and_json_raw(tmp)
         assert json.loads(_main(mod, "--codex", "--json")[1])["usage"]["codex"] == reading
     assert rc == 0 and err == "" and text.splitlines()[:3] == ["account                                                          window                        used  max*  resets  in", f"Codex (cached 5s; refresh failed: E: {ESCAPED})  5h                              1%     —  r       1h", f"{' ' * 65}7d:{ESCAPED}    1%     —  r       1h"], text
     assert mod._render_table([], ["note " + SEQUENCE]).splitlines()[2] == "note " + ESCAPED
-
-
-if __name__ == "__main__":
-    raise SystemExit(_util.runner(_util.collect(globals()), "usagequeryterminaltext_"))

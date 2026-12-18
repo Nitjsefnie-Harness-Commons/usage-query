@@ -5,7 +5,6 @@ import io
 import json
 import os
 import re
-import sys
 import threading
 import time
 import urllib.error
@@ -724,7 +723,3 @@ def test_a_lock_timeout_serves_the_last_reading_labelled_stale(tmp):
             assert got["five_hour"]["pct"] == 7 and got["weekly"]["pct"] == 8, (held, got)
             assert got["_stale_age"] >= 600, (held, got)
             assert http.calls == [], (held, http.calls)
-
-
-if __name__ == "__main__":
-    sys.exit(_util.runner(_util.collect(globals()), "refreshcoord_"))

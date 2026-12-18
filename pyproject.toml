@@ -34,3 +34,7 @@ packages = ["usage_query_lib"]
 [tool.setuptools.dynamic]
 # Single source of truth: the wheel and the package can never disagree.
 version = { attr = "usage_query_lib.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

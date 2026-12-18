@@ -2,7 +2,6 @@
 import io
 import json
 import os
-import sys
 import time
 import urllib.error
 from pathlib import Path
@@ -144,7 +143,3 @@ def test_the_header_probes_read_each_window_as_a_percentage_from_a_request_on_it
     with mock.patch(_util.URLOPEN, side_effect=urlopen):
         live, probed = mod._claude_scoped_probe("t", limits), mod._claude_header_probe("t")
     assert ([model for model in asked if model], live, probed) == (["model-x-2", mod.claude_probe.PROBE_MODEL], {("ModelX", "weekly"): {"percent": 21.0, "resets_at": "1970-01-02T00:00:00Z"}}, {"five_hour": {"utilization": 7.0, "resets_at": None}, "seven_day": {"utilization": 49.0, "resets_at": "1970-01-02T00:00:00Z"}}), (asked, live, probed)
-
-
-if __name__ == "__main__":
-    sys.exit(_util.runner(_util.collect(globals()), "claudebackoff_"))

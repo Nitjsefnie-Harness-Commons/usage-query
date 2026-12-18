@@ -354,7 +354,3 @@ def test_unidentified_starting_live_account_persists_live_pair(tmp):
             assert_new_pair(Path(mod.CLAUDE_CRED))
             assert {p.name: p.read_bytes() for p in accounts.glob("*.json")} == stashes
             assert not (accounts / ".lock").exists()
-
-
-if __name__ == "__main__":
-    sys.exit(_util.runner(_util.collect(globals()), "claudeaccountslock_"))

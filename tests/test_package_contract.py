@@ -64,11 +64,3 @@ def test_the_distribution_version_is_the_one_setuptools_reads(tmp):
 def test_setuptools_packages_list_is_exactly_the_one_package(tmp):
     del tmp
     assert PYPROJECT["tool"]["setuptools"]["packages"] == [PACKAGE]
-
-
-def main():
-    return _util.runner(_util.collect(globals()), tmp_prefix="pkgcontract_")
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

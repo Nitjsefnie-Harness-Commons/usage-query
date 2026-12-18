@@ -8,7 +8,6 @@ they were before the list was read at all.
 import io
 import json
 import os
-import sys
 import time
 import urllib.error
 from contextlib import redirect_stdout
@@ -16,10 +15,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _util  # noqa: E402
-from test_usage_query_behavior import (  # noqa: E402
-    _frozen_clock, _zai_envelope, _zai_sources)
+import _util
+from test_usage_query_behavior import _frozen_clock, _zai_envelope, _zai_sources
 
 
 USAGE_QUERY = os.path.join(_util.SCRIPTS, "query.py")
@@ -295,11 +292,3 @@ def test_other_providers_rows_keep_their_width(tmp):
                 for new_line, old_line in zip(new, old):
                     assert new_line.split() == old_line.split(), moment
                     assert len(new_line) <= len(old_line), (moment, new_line, old_line)
-
-
-def main():
-    return _util.runner(_util.collect(globals()), tmp_prefix="usagequeryweeklyresets_")
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

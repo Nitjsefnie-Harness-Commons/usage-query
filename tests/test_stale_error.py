@@ -4,7 +4,6 @@ import errno
 import io
 import json
 import os
-import sys
 import time
 import urllib.error
 from contextlib import ExitStack, nullcontext, redirect_stderr, redirect_stdout
@@ -12,11 +11,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _util  # noqa: E402
-from test_usage_query_behavior import _frozen_clock, _zai_envelope, _zai_sources  # noqa: E402
-from test_usage_query_oauth import _codex_payload  # noqa: E402
-from test_claude_accounts import run  # noqa: E402
+import _util
+from test_usage_query_behavior import _frozen_clock, _zai_envelope, _zai_sources
+from test_usage_query_oauth import _codex_payload
+from test_claude_accounts import run
 
 
 USAGE_QUERY = os.path.join(_util.SCRIPTS, "query.py")
@@ -378,7 +376,3 @@ def test_cached_fetch_reports_an_error_only_for_a_fetch_that_raised(tmp):
         pass
     else:
         raise AssertionError("no cache and no fetch did not raise")
-
-
-if __name__ == "__main__":
-    raise SystemExit(_util.runner(_util.collect(globals()), tmp_prefix="usagequerystaleerror_"))

@@ -3,7 +3,6 @@ import io
 import json
 import os
 import stat
-import sys
 import time
 import urllib.error
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
@@ -400,7 +399,3 @@ def test_marker_read_failure_is_reported_in_json_and_text(tmp):
             rc, text, err = run(mod)
             assert rc == 1 and "Claude" in text and "Claude accounts: ERROR" in err
             assert run(mod, "--quiet")[2] == ""
-
-
-if __name__ == "__main__":
-    sys.exit(_util.runner(_util.collect(globals()), "claudeaccounts_"))

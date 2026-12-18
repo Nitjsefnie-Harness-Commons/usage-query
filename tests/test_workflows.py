@@ -5,7 +5,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import textwrap
 from pathlib import Path
 
@@ -72,7 +71,3 @@ def test_coverage_ratchet_raises_the_floor_to_measured_less_the_gap_and_never_lo
         run = subprocess.run(["bash", "-eo", "pipefail", "-c", textwrap.dedent(block.group(1))], cwd=tmp, env=dict(os.environ, RUNNER_TEMP=tmp, GITHUB_OUTPUT="out"), capture_output=True, text=True, timeout=30, check=False)
         raised = isinstance(want, str)  # a new floor, else None for a kept one or 1 for a refused input
         assert (run.returncode, path.read_text(encoding="utf-8"), "raised=true" in Path(tmp, "out").read_text(encoding="utf-8")) == (int(want == 1), record % ((gap, want, measured) if raised else (gap, floor, "96.0")), raised), (measured, floor, gap, run.stdout, run.stderr)
-
-
-if __name__ == "__main__":
-    sys.exit(_util.runner(_util.collect(globals()), "workflows_"))
