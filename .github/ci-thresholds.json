@@ -3,8 +3,8 @@
   "gap": 1.5,
   "coverage": {
     "python": {
-      "floor": 94.5,
-      "measured": 96.0,
+      "floor": 94.6,
+      "measured": 96.1,
       "cell": "ubuntu-latest-py3.15"
     }
   }
