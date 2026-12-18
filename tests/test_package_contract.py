@@ -61,7 +61,7 @@ def test_the_distribution_version_is_the_one_setuptools_reads(tmp):
     assert mod.__version__ == found.group(1), (mod.__version__, found.group(1))
 
 
-def test_the_package_ships_the_query_module(tmp):
+def test_setuptools_packages_list_is_exactly_the_one_package(tmp):
     del tmp
     assert PYPROJECT["tool"]["setuptools"]["packages"] == [PACKAGE]
 

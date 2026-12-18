@@ -21,8 +21,8 @@ def step_value(step, key):  # a step's `key: value`, unquoted; shortcut: one-lin
 
 def test_codeql_analyses_the_python_code_and_the_workflow_files(tmp):
     text = (WORKFLOWS / "codeql.yml").read_text(encoding="utf-8")
-    matrix = re.sub(r"#.*", "", "".join(re.findall(r"^\s*matrix:(.*?)^\s*steps:", text, re.M | re.S)))  # block or flow style
-    pairs = re.findall(r"(?:^|[{,-])\s*([\w-]+): *['\"]?(\w[\w-]*)", matrix, re.M)
+    matrix = re.sub(r"#.*", "", "".join(re.findall(r"^\s*matrix:(.*?)^\s*steps:", text, re.M | re.S)))  # `include:` mappings or a language list, block or flow style
+    pairs = re.findall(r"(?:^|[{,-])\s*([\w-]+): *['\"]?(\w[\w-]*)", matrix, re.M) + [(key, item) for key, body in re.findall(r"([\w-]+):\s*(\[[^\]{}]*\]|(?:\n\s*-\s*['\"]?\w[\w-]*['\"]?[ \t]*$)+)", matrix, re.M) for item in re.findall(r"\w[\w-]*", body)]
     assert (keys := [key for key in {k for k, _ in pairs} if sorted(v for k, v in pairs if k == key) == ["actions", "python"]]) and len(keys) == 1, pairs
     inits = [(path, step) for path in WORKFLOWS.parent.rglob("*.y*ml") for step in re.split(r"^\s*- (?=\w)", path.read_text(encoding="utf-8"), flags=re.M) if re.search(r"uses: *['\"]?github/codeql-action/init@", step)]
     assert inits and all(step_value(step, "queries") == "security-extended" for _, step in inits), inits

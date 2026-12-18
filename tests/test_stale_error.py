@@ -108,7 +108,7 @@ class _Rig:
     def entry(self):
         rc, raw, err = self.main("--json")
         got = json.loads(raw)
-        assert raw == json.dumps(got, indent=2) + "\n", raw
+        assert raw == json.dumps(got, indent=2) + "\n" and self.provider in got["usage"], raw
         return rc, got["usage"][self.provider], got["errors"], err
 
     def cell(self):
@@ -227,7 +227,7 @@ def test_a_window_without_a_percentage_reads_0_percent(tmp):
             del data["data"]["limits"][0]["percentage"]
         rig.seed(0)
         rc, entry, errors, _ = rig.entry()
-        window = entry["_scoped"][0] if rig.provider == "claude" else entry["weekly" if rig.provider == "kimi" else "five_hour"]
+        window = {"claude": lambda: entry["_scoped"][0], "kimi": lambda: entry["weekly"]}.get(rig.provider, lambda: entry["five_hour"])()
         assert rc == 0 and errors == {} and window["pct"] == 0, (errors, window)
     _each(tmp, check)
 
