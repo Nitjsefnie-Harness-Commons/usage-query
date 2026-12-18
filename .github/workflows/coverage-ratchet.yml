@@ -12,10 +12,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: coverage-ratchet
-  cancel-in-progress: false
-
 jobs:
   ratchet:
     if: >-
@@ -23,6 +19,11 @@ jobs:
       && github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.head_repository.full_name == github.repository
       && github.event.workflow_run.head_branch == github.event.repository.default_branch
+    # On the job, so a run the if: refuses never queues; queue: max cancels no pending run.
+    concurrency:
+      group: coverage-ratchet
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ format('{0}-push', github.event.repository.default_branch) }}
@@ -68,7 +69,8 @@ jobs:
           measured="$(< "$RUNNER_TEMP/coverage-total.txt")"
           floor="$(jq -e '.coverage.python.floor | numbers' "$thresholds")" \
             || { echo "::error::$thresholds holds no numeric coverage.python.floor" >&2; exit 1; }
-          gap="$(jq -r '.gap' "$thresholds")"
+          gap="$(jq -e '.gap | numbers' "$thresholds")" \
+            || { echo "::error::$thresholds holds no numeric gap" >&2; exit 1; }
           case "$measured" in
             [0-9].[0-9] | [0-9][0-9].[0-9] | 100.0) ;;
             *) echo "::error::the coverage total '$measured' is not a percentage with one decimal" >&2; exit 1 ;;
