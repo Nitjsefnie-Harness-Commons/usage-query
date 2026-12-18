@@ -140,14 +140,7 @@ def test_json_carries_the_weekly_reset_count_and_earliest_expiry(tmp):
 
 def test_mixed_availability_counts_and_dates_only_the_available_ones(tmp):
     mod = _load()
-    resets = _reset_envelope([
-        _entry(2, "2026-09-05 00:00:00", available=False),  # earliest, spent
-        _entry(3, "2026-10-29 00:13:36"),
-        {"recordId": 4, "expireTime": "2026-09-06 00:00:00"},  # no flag
-        _entry(5, "2026-09-07 00:00:00", available="true"),  # not a boolean
-        "not-a-record",
-        _entry(6, "2026-10-21 10:00:00"),
-    ])
+    resets = _reset_envelope([_entry(2, "2026-09-05 00:00:00", available=False), _entry(3, "2026-10-29 00:13:36"), {"recordId": 4, "expireTime": "2026-09-06 00:00:00"}, _entry(5, "2026-09-07 00:00:00", available="true"), "not-a-record", _entry(6, "2026-10-21 10:00:00")])  # 2 earliest spent, 4 no flag, 5 str flag
     out, _ = _query(mod, tmp, resets)
     assert out["_weekly_resets"]["available"] == 2
     assert out["_weekly_resets"]["earliest_expires_at"].startswith(_local("2026-10-21 10:00:00"))

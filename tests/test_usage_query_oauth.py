@@ -211,9 +211,7 @@ def test_a_failing_temp_file_chmod_or_removal_never_changes_a_credential_writes_
     mod.KIMI_CRED, mod.CODEX_AUTH = os.path.join(tmp, "kimi-code.json"), os.path.join(tmp, "auth.json")
     _write_kimi_cred(mod.KIMI_CRED, {"refresh_token": "refresh-token-old"})
     codex = _write_codex_auth(mod.CODEX_AUTH, -60)
-    for path, write in ((claude, lambda: mod._replace_claude_cred({"access_token": "rotated"}, claude, os.path.join(tmp, ".credentials.t.rotation"))),
-                        (mod.KIMI_CRED, lambda: mod._persist_kimi_cred({"refresh_token": "refresh-token-old"}, {"access_token": "rotated"}, {})),
-                        (mod.CODEX_AUTH, lambda: mod._persist_codex_cred(codex, {"access_token": "rotated"}, {}))):
+    for path, write in ((claude, lambda: mod._replace_claude_cred({"access_token": "rotated"}, claude, os.path.join(tmp, ".credentials.t.rotation"))), (mod.KIMI_CRED, lambda: mod._persist_kimi_cred({"refresh_token": "refresh-token-old"}, {"access_token": "rotated"}, {})), (mod.CODEX_AUTH, lambda: mod._persist_codex_cred(codex, {"access_token": "rotated"}, {}))):
         with mock.patch.object(os, "chmod", side_effect=OSError("chmod")):
             write()
         assert "rotated" in Path(path).read_text(encoding="utf-8"), path

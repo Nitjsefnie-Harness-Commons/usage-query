@@ -58,6 +58,7 @@
 !/.github/workflows/claim.yml
 !/.github/workflows/codeql.yml
 !/.github/workflows/comment-share.yml
+!/.github/workflows/coverage-ratchet.yml
 !/.github/workflows/lint.yml
 !/.github/workflows/pin-guard.yml
 !/.github/workflows/pr-gate.yml
