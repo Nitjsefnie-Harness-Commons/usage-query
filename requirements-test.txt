@@ -5,10 +5,10 @@
 #
 # pytest runs the suites (`python -m pytest tests/`, or `-n auto` through
 # pytest-xdist); tests/conftest.py gives each test its isolated directory and
-# turns any skip other than `_util.skip` into a failure. `coverage` is for the
-# gate in tests.yml, which also calls `--format=markdown` and `--fail-under`
-# directly so the gate is a step of its own and the summary still renders when
-# it is red. The other pins are what those three depend on.
+# turns any skip other than `_util.skip` into a failure. release.yml and a local
+# run install these; tests.yml runs the suites through test-ratchet, which
+# installs its own pins. `coverage` is for the README's local coverage run. The
+# other pins are what those three depend on.
 
 coverage==7.18.0 \
     --hash=sha256:019291ddc4e663c4e3c9ca2e93b4928333d117019c9760b827b287dd8f88e1c2 \

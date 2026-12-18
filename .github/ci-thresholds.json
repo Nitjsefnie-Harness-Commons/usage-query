@@ -5,7 +5,7 @@
     "python": {
       "floor": 94.5,
       "measured": 96.0,
-      "cell": "ubuntu-latest / Python 3.15"
+      "cell": "ubuntu-latest-py3.15"
     }
   }
 }
