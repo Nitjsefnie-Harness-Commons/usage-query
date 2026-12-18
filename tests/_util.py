@@ -11,7 +11,7 @@ import shutil
 import sys
 import tempfile
 import types
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -46,7 +46,7 @@ def skip(reason):
     raise Skipped(reason)
 
 
-_MARKER = "usagequerytests.run"  # made only after the run's lock is held: proof the directory is a run's
+_MARKER = "uqtests"  # holds everything the run writes, made once its lock is held: proof the directory is a run's
 _LOCKS = load(script("locks.py"), "run_locks")
 
 
@@ -54,23 +54,19 @@ _LOCKS = load(script("locks.py"), "run_locks")
 def run_directory(parent=None):
     """A test run's directory: marked as this suite's and locked until the run ends or dies."""
     with tempfile.TemporaryDirectory(prefix="usagequerytests_", dir=parent) as run, _LOCKS.own_lock(os.path.join(run, "run"), "test run", wait=0):
-        open(os.path.join(run, _MARKER), "x", encoding="utf-8").close()
+        os.mkdir(marked := os.path.join(run, _MARKER))
         try:
-            yield os.path.realpath(run)
+            yield os.path.realpath(marked)
         finally:
-            os.remove(os.path.join(run, _MARKER))
+            shutil.rmtree(marked)  # under the lock: no sweep takes a run that is ending
 
 
 def sweep_dead_runs(parent):
-    """Remove every run directory under `parent` whose run was killed; skip a live, foreign or unremovable one."""
-    for run in glob.glob(os.path.join(glob.escape(parent), "usagequerytests_*")):
-        if not os.path.isfile(os.path.join(run, _MARKER)):
-            continue
-        try:
-            with open(os.path.join(run, "run" + _LOCKS.OWN_SUFFIX), "rb+") as lock:  # never created here: a claimed run is being removed
+    """Remove every run directory under `parent` whose run was killed; skip a live or foreign one; one not fully removed stays marked for the next sweep."""
+    for marked in glob.glob(os.path.join(glob.escape(parent), "usagequerytests_*", _MARKER)):
+        with suppress(OSError):
+            with open(os.path.join(os.path.dirname(marked), "run" + _LOCKS.OWN_SUFFIX), "rb+") as lock:  # never created here: a claimed run is being removed
                 if not _LOCKS._try_lock(lock.fileno()):
                     continue
-                os.remove(os.path.join(run, _MARKER))  # the claim: no other sweep takes a run without its marker
-        except OSError:
-            continue
-        shutil.rmtree(run, ignore_errors=True)
+                shutil.rmtree(marked)  # the claim: no later sweep takes a run without its marker
+            shutil.rmtree(os.path.dirname(marked), ignore_errors=True)
