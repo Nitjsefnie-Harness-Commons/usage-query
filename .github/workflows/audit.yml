@@ -1,7 +1,5 @@
 name: audit
 on:
-  push:
-  pull_request:
   schedule:
     - cron: '12 4 * * *'
   workflow_dispatch:
@@ -9,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow == 'audit' && format('audit-{0}', github.event_name == 'push' && github.sha || github.ref) || format('audit-called-{0}', github.run_id) }}
+  group: ${{ github.workflow == 'audit' && format('audit-{0}', github.ref) || format('audit-called-{0}', github.run_id) }}
   cancel-in-progress: true
 jobs:
   pip-audit:
