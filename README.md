@@ -420,7 +420,7 @@ meaningfully inside a quarter of an hour.
 ## Development
 
 ```sh
-python3 run_tests.py                                             # the suite
+python3 -m pytest -n auto tests/                                 # the suite
 git ls-files -co --exclude-standard '*.py' | xargs pylint        # lint
 git ls-files -co --exclude-standard '*.py' | xargs pycodestyle   # lint
 pyright                                                          # types
@@ -429,8 +429,8 @@ actionlint .github/workflows/*.yml && zizmor .github/workflows/  # workflows
 ```
 
 `pip install --require-hashes --only-binary=:all: -r requirements-dev.txt`
-and `pip install -r requirements-test.txt` (a hashed and an unhashed file
-cannot share one pip run) get the pinned toolchain. Use
+and the same with `-r requirements-test.txt` (pytest, pytest-xdist and
+coverage) get the pinned toolchain. Use
 `-co --exclude-standard`, not a bare `git ls-files`: a brand-new module is
 untracked until you stage it, and pylint would otherwise report a clean
 run over every file except the one you just wrote.
@@ -438,15 +438,15 @@ run over every file except the one you just wrote.
 Coverage:
 
 ```sh
-for s in tests/test_*.py; do
-  python3 -m coverage run --parallel-mode --source=usage_query_lib "$s"
-done
+python3 -m coverage run -m pytest -n auto tests/
 python3 -m coverage combine && python3 -m coverage report
 ```
 
-Each suite in its own subprocess, because that is what `run_tests.py`
-does — measuring a different execution shape than CI runs would report
-coverage for a program nobody executes. The gate is a ratchet, not a
+The same `pytest -n auto` run the `tests` matrix makes, so the number
+describes a program that is executed. `[tool.coverage.run]` in
+`pyproject.toml` sets `patch = ["subprocess"]` and `parallel`, so every Python
+process the tests start is measured too, and `coverage combine` merges
+their data files. The gate is a ratchet, not a
 target: `.github/ci-thresholds.json` records the floor and the coverage
 measured when it was set. A pull request is gated by the floor in its
 base's copy of that file, so it cannot lower its own. After a successful
@@ -461,7 +461,7 @@ change to that file.
 | --- | --- |
 | `ci gate` | Runs on every pull request, push to `main` and manual run. A change limited to Markdown (`*.md`), the root `LICENSE` or the root `.gitignore` skips `lint`, `types`, `tests`, `audit`, `codeql` and `actionlint`. Other changes skip `actionlint` unless they touch a workflow, `.github/dependabot.yml` or `requirements-zizmor.txt`. The comparison uses the pull request base or the previous tip for default-branch pushes. All six checks run on a missing or empty diff or a manual run. It also calls the `secrets` leg (`secret scan`), which runs on every event, documentation changes included, except a push to a branch other than the default branch. The `aggregate` job fails on a failed, cancelled or unexpectedly skipped check, a committed merge-conflict marker, a pull request head missing a gate-defining commit of `main` (a change to `.github/ci-thresholds.json` alone is not one), or a commit whose scope names a workflow without type `ci`. |
 | `secret scan` | Scans the full Git history and working tree on every pull request and push to `main`, including documentation changes. It also runs with manual CI checks and daily at 05:26 UTC. The scan reads `.gitleaks.toml` and `.gitleaksignore` from the pull request base, the previous tip on a push or the default branch on scheduled and manual runs. `.gitleaks.toml` keeps the default rules and exempts only the two public OAuth client ids, by value, from the `generic-api-key` rule in `usage_query_lib/query.py`, so moving those lines needs no exception. Because the scan reads both files from the base, merge a new `.gitleaksignore` fingerprint or `.gitleaks.toml` exception into the base branch before the change that needs it. |
-| `tests` | `run_tests.py` across 3 OSes × Python 3.14 and 3.15, plus a single-run coverage job — the matrix would otherwise report the same coverage number six times. The coverage job fails below the floor in `.github/ci-thresholds.json` (on a pull request, its base's copy) and uploads the measured total as the `coverage-total` artifact. |
+| `tests` | `pytest -n auto tests/` across 3 OSes × Python 3.14 and 3.15, plus a single-run coverage job — the matrix would otherwise report the same coverage number six times. The coverage job measures that same pytest run and the Python processes it starts; a failing test does not fail it, but a run that collects no test or passes none does. It fails below the floor in `.github/ci-thresholds.json` (on a pull request, its base's copy) and uploads the measured total as the `coverage-total` artifact. |
 | `lint` / `types` | pylint + pycodestyle, and pyright. |
 | `codeql` | Security analysis of the Python code and the workflow files (`python` and `actions`, both with `security-extended`). Findings go to the Security tab and the workflow is not set to fail on them; on a pull request GitHub's separate *Code scanning results* check does fail by default on an error, critical or high severity finding. Weekly cron on top of push: it re-analyses the default branch even after weeks with no push that touches more than Markdown, `LICENSE` or `.gitignore`, and GitHub's docs say scanning on a schedule informs you about the latest vulnerabilities and errors that GitHub, security researchers and the community discover, even when developers aren't actively maintaining the repository. |
 | `audit` | `Nitjsefnie-Actions/dependency-audit`: `pip-audit` over every root `requirements*.txt`, each manifest audited alone and resolved to its full transitive tree, retrying only transport and service failures. Runs on every push and pull request, when `ci gate` calls it, and on a **daily** cron: this answers "is a version we froze months ago still safe", and that answer changes with no commit here to hang it on. |
@@ -477,10 +477,8 @@ change to that file.
 | `release` | Fires on that tag. A read-only job refuses a tag other than `v` + `__version__` and waits for every other check on its commit; a second runs every suite and builds the wheel; a job that runs no repository code writes `SHA256SUMS`, attests the wheel's build provenance and publishes both. |
 
 **There is deliberately no speed gate here**, unlike the dashboard repos.
-pytest cannot run these suites — the tests are plain functions taking
-helper arguments, which pytest reads as fixture requests — and the
-comparator needs `--junitxml`, which only pytest emits. Rather than
-reshape the tests to suit a gate, the gate is omitted.
+pytest runs the suite and can emit the `--junitxml` the comparator reads,
+but no workflow here runs the comparator, so the gate is omitted.
 
 **Releasing = bumping `__version__`.** `tag` creates the tag, `release`
 publishes from it. Nothing bumps the version automatically: deciding
