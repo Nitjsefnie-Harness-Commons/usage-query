@@ -452,7 +452,8 @@ measured when it was set. A pull request is gated by the floor in its
 base's copy of that file, so it cannot lower its own. After a successful
 `ci gate` push run on `main`, the `coverage ratchet` workflow raises the
 floor to the measured coverage minus the file's `gap` and commits it to
-`main`. Nothing lowers the floor.
+`main`. The workflow never lowers the floor; lowering it takes an approved
+change to that file.
 
 ### CI
 
@@ -464,7 +465,7 @@ floor to the measured coverage minus the file's `gap` and commits it to
 | `lint` / `types` | pylint + pycodestyle, and pyright. |
 | `codeql` | Security analysis of the Python code and the workflow files (`python` and `actions`, both with `security-extended`). Findings go to the Security tab and the workflow is not set to fail on them; on a pull request GitHub's separate *Code scanning results* check does fail by default on an error, critical or high severity finding. Weekly cron on top of push: it re-analyses the default branch even after weeks with no push that touches more than Markdown, `LICENSE` or `.gitignore`, and GitHub's docs say scanning on a schedule informs you about the latest vulnerabilities and errors that GitHub, security researchers and the community discover, even when developers aren't actively maintaining the repository. |
 | `audit` | `Nitjsefnie-Actions/dependency-audit`: `pip-audit` over every root `requirements*.txt`, each manifest audited alone and resolved to its full transitive tree, retrying only transport and service failures. Runs on every push and pull request, when `ci gate` calls it, and on a **daily** cron: this answers "is a version we froze months ago still safe", and that answer changes with no commit here to hang it on. |
-| `actionlint` | `actionlint` + `zizmor` over the workflow YAML. A broken workflow does not go red, it silently stops running. The actionlint build is Nitjsefnie-OSC/actionlint's, which accepts the `queue: max` key `claim` sets. |
+| `actionlint` | `actionlint` + `zizmor` over the workflow YAML. A broken workflow does not go red, it silently stops running. The actionlint build is Nitjsefnie-OSC/actionlint's, which accepts the `queue: max` key that `claim` and `coverage ratchet` set. |
 | `claim` | `Nitjsefnie-Actions/claim`: `/claim`, `/unclaim` and `/release` comments assign or unassign the commenter on an issue, with per-role claim caps and a 7-day claim expiry. |
 | `pr gate` | `Nitjsefnie-Actions/pr-gate`: checks a non-draft pull request's description against `.github/PULL_REQUEST_TEMPLATE.md` and its assigned issues, and its commits' attribution and Conventional Commits subjects. |
 | `pin test screen` | `Nitjsefnie-Actions/pin-guard`: lists a pull request's test lines that may assert on a pinned dependency version, as review comments. Not a gate. |
