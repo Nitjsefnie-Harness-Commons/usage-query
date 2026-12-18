@@ -7,7 +7,7 @@ name: tests
 # reason this moved out of the bundle at all.
 #
 # The utility is stdlib-only on purpose, since the bundle runs its wrapper from
-# hooks on every tool call; only the test run installs anything (pytest).
+# hooks on every tool call; jobs install only pinned test and build tools.
 
 on:
   workflow_call:
