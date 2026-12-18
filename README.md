@@ -448,38 +448,42 @@ describes a program that is executed. `[tool.coverage.run]` in
 process the tests start is measured too, and `coverage combine` merges
 their data files. The gate is a ratchet, not a
 target: `.github/ci-thresholds.json` records the floor and the coverage
-measured when it was set. A pull request is gated by the floor in its
-base's copy of that file, so it cannot lower its own. After a successful
-`ci gate` push run on `main`, the `coverage ratchet` workflow raises the
-floor to the measured coverage minus the file's `gap` and commits it to
-`main`. The workflow never lowers the floor; lowering it takes an approved
-change to that file.
+measured when it was set. In CI the suites run through
+`Nitjsefnie-Actions/test-ratchet`, and `ci gate`'s `report` job merges the
+`ubuntu-latest-py3.15` cell's shards and gates that figure against the floor
+in the pull request base's copy of that file, so a pull request cannot lower
+its own. On a push to `main` whose gate passed and whose shards all passed, a
+figure above the recorded `measured` becomes the new `measured`, and the floor
+becomes that figure minus the file's `gap` unless the old floor is higher;
+`report` commits the change to `main` with the `main-push` environment's
+deploy key, together with each test file's recorded run times in
+`.github/test-times.json`, which `plan` reads to balance the shards. Lowering
+the floor takes an approved change to that file.
 
 ### CI
 
 | Workflow | What it does |
 | --- | --- |
-| `ci gate` | Runs on every pull request, push to `main` and manual run. A change limited to Markdown (`*.md`), the root `LICENSE` or the root `.gitignore` skips `lint`, `types`, `tests`, `audit`, `codeql` and `actionlint`. Other changes skip `actionlint` unless they touch a workflow, `.github/dependabot.yml` or `requirements-zizmor.txt`. The comparison uses the pull request base or the previous tip for default-branch pushes. All six checks run on a missing or empty diff or a manual run. It also calls the `secrets` leg (`secret scan`), which runs on every event, documentation changes included, except a push to a branch other than the default branch. The `aggregate` job fails on a failed, cancelled or unexpectedly skipped check, a committed merge-conflict marker, a pull request head missing a gate-defining commit of `main` (a change to `.github/ci-thresholds.json` alone is not one), or a commit whose scope names a workflow without type `ci`. |
+| `ci gate` | Runs on every pull request, push to `main` and manual run. A change limited to Markdown (`*.md`), the root `LICENSE` or the root `.gitignore` skips `lint`, `types`, `tests`, `report`, `audit`, `codeql` and `actionlint`. Other changes skip `actionlint` unless they touch a workflow, `.github/dependabot.yml` or `requirements-zizmor.txt`. The comparison uses the pull request base or the previous tip for default-branch pushes. All seven checks run on a missing or empty diff or a manual run. It also calls the `secrets` leg (`secret scan`), which runs on every event, documentation changes included, except a push to a branch other than the default branch. The `aggregate` job fails on a failed, cancelled or unexpectedly skipped check, a committed merge-conflict marker, a pull request head missing a gate-defining commit of `main` (a change to `.github/ci-thresholds.json` or `.github/test-times.json` alone is not one), or a commit whose scope names a workflow without type `ci`. |
 | `secret scan` | Scans the full Git history and working tree on every pull request and push to `main`, including documentation changes. It also runs with manual CI checks and daily at 05:26 UTC. The scan reads `.gitleaks.toml` and `.gitleaksignore` from the pull request base, the previous tip on a push or the default branch on scheduled and manual runs. `.gitleaks.toml` keeps the default rules and exempts only the two public OAuth client ids, by value, from the `generic-api-key` rule in `usage_query_lib/query.py`, so moving those lines needs no exception. Because the scan reads both files from the base, merge a new `.gitleaksignore` fingerprint or `.gitleaks.toml` exception into the base branch before the change that needs it. |
-| `tests` | `pytest -n auto tests/` across 3 OSes × Python 3.14 and 3.15, plus a single-run coverage job — the matrix would otherwise report the same coverage number six times. The coverage job measures that same pytest run and the Python processes it starts; a failing test does not fail it, but a run that collects no test or passes none does. It fails below the floor in `.github/ci-thresholds.json` (on a pull request, its base's copy) and uploads the measured total as the `coverage-total` artifact. |
+| `tests` | `Nitjsefnie-Actions/test-ratchet`: `plan` splits `tests/**/test_*.py` into the fewest shards whose predicted run time stays within 5 minutes, by the times recorded in `.github/test-times.json`; `suites` runs each shard with `pytest -n auto` and coverage of `usage_query_lib` across 3 OSes × Python 3.14 and 3.15 and uploads its reports; `wheel` builds the wheel and runs its command from a fresh install. `ci gate`'s `report` job merges the `ubuntu-latest-py3.15` shards' coverage, fails below the floor in `.github/ci-thresholds.json` (on a pull request, its base's copy), comments on the pull request and, on a push to `main`, commits the raised records. |
 | `lint` / `types` | pylint + pycodestyle, and pyright. |
 | `codeql` | Security analysis of the Python code and the workflow files (`python` and `actions`, both with `security-extended`). Findings go to the Security tab and the workflow is not set to fail on them; on a pull request GitHub's separate *Code scanning results* check does fail by default on an error, critical or high severity finding. Weekly cron on top of push: it re-analyses the default branch even after weeks with no push that touches more than Markdown, `LICENSE` or `.gitignore`, and GitHub's docs say scanning on a schedule informs you about the latest vulnerabilities and errors that GitHub, security researchers and the community discover, even when developers aren't actively maintaining the repository. |
 | `audit` | `Nitjsefnie-Actions/dependency-audit`: `pip-audit` over every root `requirements*.txt`, each manifest audited alone and resolved to its full transitive tree, retrying only transport and service failures. Runs on every push and pull request, when `ci gate` calls it, and on a **daily** cron: this answers "is a version we froze months ago still safe", and that answer changes with no commit here to hang it on. |
-| `actionlint` | `actionlint` + `zizmor` over the workflow YAML. A broken workflow does not go red, it silently stops running. The actionlint build is Nitjsefnie-OSC/actionlint's, which accepts the `queue: max` key that `claim` and `coverage ratchet` set. |
+| `actionlint` | `actionlint` + `zizmor` over the workflow YAML. A broken workflow does not go red, it silently stops running. The actionlint build is Nitjsefnie-OSC/actionlint's, which accepts the `queue: max` key that `claim` sets. |
 | `claim` | `Nitjsefnie-Actions/claim`: `/claim`, `/unclaim` and `/release` comments assign or unassign the commenter on an issue, with per-role claim caps and a 7-day claim expiry. |
 | `pr gate` | `Nitjsefnie-Actions/pr-gate`: checks a non-draft pull request's description against `.github/PULL_REQUEST_TEMPLATE.md` and its assigned issues, and its commits' attribution and Conventional Commits subjects. |
 | `pin test screen` | `Nitjsefnie-Actions/pin-guard`: lists a pull request's test lines that may assert on a pinned dependency version, as review comments. Not a gate. |
 | `comment share` | `Nitjsefnie-Actions/comment-ratchet`: gates each tracked source file's comment share against a 15% target, with per-file records in `.github/comment-share.json` that only tighten. A push to `main` commits the tightened records itself. |
 | `size baseline` | `Nitjsefnie-Actions/size-ratchet`: gates each file's line count against its type's ceiling or its record in `.github/size-baseline.json`, and budgets the `tests/` tree's total; only a `feat` commit may raise that budget. A push to `main` commits the tightened records itself. |
-| `coverage ratchet` | Runs when a `ci gate` run completes. After a successful push run on `main` it reads that run's `coverage-total` artifact; when the measured coverage minus the `gap` in `.github/ci-thresholds.json`, rounded down to one decimal, is above the recorded floor, it commits the new floor and measured value to `main` with the `main-push` environment's deploy key, as a fast-forward only. A run with no coverage total (its tests were skipped) or a `main` that has moved on changes nothing, and the floor is never lowered. |
+| `test-ratchet comment` | Runs when a `ci gate` run completes. A fork's pull request runs `ci gate` with a token that cannot write to this repository, so for a fork's or Dependabot's pull request this runs test-ratchet's `report` on that run's artifacts and writes the coverage comment. It checks out the default branch and checks out and runs nothing from the pull request. |
 | `scorecard` | OpenSSF Scorecard on the default branch, weekly (Saturday 02:23 UTC) and on demand, with the result published to code scanning. A trend signal, not a gate. |
 | `tag` | Watches `usage_query_lib/__init__.py`. When `__version__` changes on `main`, a read-only job waits for every other check on that commit, and a job that runs no repository code then creates `v<version>` and dispatches `release`. |
 | `release` | Fires on that tag. A read-only job refuses a tag other than `v` + `__version__` and waits for every other check on its commit; a second runs every suite and builds the wheel; a job that runs no repository code writes `SHA256SUMS`, attests the wheel's build provenance and publishes both. |
 
-**There is no speed gate here yet**, unlike the dashboard repos. pytest runs
-the suite and can emit the `--junitxml` the comparator reads; adopting
-test-ratchet to gate on it is tracked in #101 ("Run the test suite through
-test-ratchet v1.0.0") and is built separately.
+**There is no speed gate here**, unlike the dashboard repos. test-ratchet
+records each test file's run time in `.github/test-times.json` only to balance
+the shards; nothing gates on those times.
 
 **Releasing = bumping `__version__`.** `tag` creates the tag, `release`
 publishes from it. Nothing bumps the version automatically: deciding
