@@ -14,7 +14,7 @@ def run_dir():
     with open(os.devnull, "rb") as devnull:
         os.dup2(devnull.fileno(), 0)  # a test's subprocesses inherit it
     try:
-        if os.environ.get("PYTEST_XDIST_WORKER", "gw0") == "gw0":  # one sweeper: concurrent Windows sweeps can strand an unmarked directory
+        if os.environ.get("PYTEST_XDIST_WORKER", "gw0") == "gw0":
             _util.sweep_dead_runs(tempfile.gettempdir())
         with _util.run_directory() as run:
             yield run

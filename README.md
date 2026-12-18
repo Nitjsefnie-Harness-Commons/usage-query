@@ -476,9 +476,10 @@ change to that file.
 | `tag` | Watches `usage_query_lib/__init__.py`. When `__version__` changes on `main`, a read-only job waits for every other check on that commit, and a job that runs no repository code then creates `v<version>` and dispatches `release`. |
 | `release` | Fires on that tag. A read-only job refuses a tag other than `v` + `__version__` and waits for every other check on its commit; a second runs every suite and builds the wheel; a job that runs no repository code writes `SHA256SUMS`, attests the wheel's build provenance and publishes both. |
 
-**There is deliberately no speed gate here**, unlike the dashboard repos.
-pytest runs the suite and can emit the `--junitxml` the comparator reads,
-but no workflow here runs the comparator, so the gate is omitted.
+**There is no speed gate here yet**, unlike the dashboard repos. pytest runs
+the suite and can emit the `--junitxml` the comparator reads; adopting
+test-ratchet to gate on it is tracked in #101 ("Run the test suite through
+test-ratchet v1.0.0") and is built separately.
 
 **Releasing = bumping `__version__`.** `tag` creates the tag, `release`
 publishes from it. Nothing bumps the version automatically: deciding
