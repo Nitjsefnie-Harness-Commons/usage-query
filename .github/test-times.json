@@ -23,7 +23,8 @@
         0.19
       ],
       "tests/test_claude_pending_swap.py": [
-        1.61
+        1.61,
+        0.46
       ],
       "tests/test_claude_rotation.py": [
         0.56
@@ -43,13 +44,15 @@
         0.04
       ],
       "tests/test_openrouter_balance.py": [
-        7.22
+        7.22,
+        5.29
       ],
       "tests/test_package_contract.py": [
         0.28
       ],
       "tests/test_refresh_coordination.py": [
-        2.22
+        2.22,
+        1.18
       ],
       "tests/test_run_sweep.py": [
         0.29
@@ -209,7 +212,8 @@
         0.76
       ],
       "tests/test_stale_error.py": [
-        1.45
+        1.45,
+        2.76
       ],
       "tests/test_terminal_text.py": [
         0.15
@@ -425,7 +429,8 @@
         0.43
       ],
       "tests/test_refresh_coordination.py": [
-        3.51
+        3.51,
+        2.21
       ],
       "tests/test_run_sweep.py": [
         0.28
@@ -441,11 +446,13 @@
       ],
       "tests/test_usage_query_behavior.py": [
         1.17,
-        3.01
+        3.01,
+        0.54
       ],
       "tests/test_usage_query_oauth.py": [
         0.79,
-        2.47
+        2.47,
+        0.56
       ],
       "tests/test_workflows.py": [
         0.03
