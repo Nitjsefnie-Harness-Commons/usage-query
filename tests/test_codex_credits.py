@@ -48,8 +48,7 @@ def test_credits_report_a_finite_balance_or_null(tmp):
 
 
 def test_each_limit_alone_makes_credits_unusable(tmp):
-    """One isolating case per conjunct: no credits, overage limit reached,
-    spend control reached. Unlimited credits are usable without a balance."""
+    """One isolating case per conjunct: no credits, overage limit reached, spend control reached. Unlimited credits are usable without a balance."""
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_credits_limbs")
     assert _result(mod, _spent_payload(has_credits=False))["credits"]["usable"] is False
@@ -63,8 +62,7 @@ def test_each_limit_alone_makes_credits_unusable(tmp):
 
 
 def test_a_payload_without_credits_adds_nothing(tmp):
-    """A cache written before credits were read, or an account the backend
-    reports no credits block for, keeps the output it always had."""
+    """A cache written before credits were read, or an account the backend reports no credits block for, keeps the output it always had."""
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_credits_absent")
     out = _result(mod, _wham_payload())

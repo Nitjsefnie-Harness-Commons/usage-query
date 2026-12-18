@@ -21,9 +21,7 @@ def replace_bytes(path, data):
 
 
 def swap(accounts, name, locked=True):
-    """Model the switcher's pair relocation. A refresh holds the accounts lock
-    across its POST, so a relocation during the POST is modelled unlocked: a
-    writer outside the lock, which the persistence routing must still follow."""
+    """Model the switcher's pair relocation. A refresh holds the accounts lock across its POST, so a relocation during the POST is modelled unlocked: a writer outside the lock, which the persistence routing must still follow."""
     lock = accounts / ".lock"
     fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600) if locked else None
     try:
@@ -42,8 +40,7 @@ def swap(accounts, name, locked=True):
 
 @contextmanager
 def refreshing(tmp, name="alpha", change=None, allow_held=False):
-    """Every refresh holds the accounts lock across its token POST; the usage
-    GET never does."""
+    """Every refresh holds the accounts lock across its token POST; the usage GET never does."""
     old_token = "live-token" if name == "alpha" else "beta-token"
     with setup(tmp, {"new-access": 25, "beta-token": 40}, {old_token + "-refresh": {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}}) as (mod, accounts, http):
         install(accounts, beta_stale=name == "beta")
