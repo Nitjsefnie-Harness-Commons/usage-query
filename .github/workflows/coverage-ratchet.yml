@@ -1,0 +1,157 @@
+name: coverage ratchet
+
+# After a successful ci gate push run on the default branch, raises the
+# coverage floor in .github/ci-thresholds.json to that run's measured total
+# minus the file's gap, and never lowers it. tests.yml uploads the total;
+# this reads it as data and runs no code of the triggering run.
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] the job admits only this repository's default-branch push runs
+    workflows: [ci gate]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: coverage-ratchet
+  cancel-in-progress: false
+
+jobs:
+  ratchet:
+    if: >-
+      github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.head_branch == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ format('{0}-push', github.event.repository.default_branch) }}
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Download the run's coverage total
+        id: total
+        env:
+          GH_TOKEN: ${{ github.token }}
+          USAGE_QUERY_REPO: ${{ github.repository }}
+          USAGE_QUERY_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          listed="$(gh api "repos/$USAGE_QUERY_REPO/actions/runs/$USAGE_QUERY_RUN_ID/artifacts?name=coverage-total&per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last // empty | "\(.id) \(.digest // "")"')"
+          if [ -z "$listed" ]; then
+            echo "::notice::ci gate run $USAGE_QUERY_RUN_ID uploaded no coverage-total, so its tests did not run: the floor stays"
+            exit 0
+          fi
+          read -r id digest <<< "$listed"
+          zip="$RUNNER_TEMP/coverage-total.zip"
+          gh api "repos/$USAGE_QUERY_REPO/actions/artifacts/$id/zip" > "$zip"
+          if [ -n "$digest" ] && [ "$digest" != "sha256:$(sha256sum "$zip" | cut -d ' ' -f 1)" ]; then
+            echo "::error::artifact $id does not match its digest $digest" >&2
+            exit 1
+          fi
+          unzip -p "$zip" coverage-total.txt > "$RUNNER_TEMP/coverage-total.txt"
+          echo 'found=true' >> "$GITHUB_OUTPUT"
+
+      - name: Compute the raised floor
+        id: compute
+        if: steps.total.outputs.found == 'true'
+        # In whole tenths of a percent: jq's doubles can land a tenth off.
+        run: |
+          thresholds=.github/ci-thresholds.json
+          measured="$(< "$RUNNER_TEMP/coverage-total.txt")"
+          floor="$(jq -e '.coverage.python.floor | numbers' "$thresholds")" \
+            || { echo "::error::$thresholds holds no numeric coverage.python.floor" >&2; exit 1; }
+          gap="$(jq -r '.gap' "$thresholds")"
+          case "$measured" in
+            [0-9].[0-9] | [0-9][0-9].[0-9] | 100.0) ;;
+            *) echo "::error::the coverage total '$measured' is not a percentage with one decimal" >&2; exit 1 ;;
+          esac
+          case "$gap" in
+            [0-9] | [0-9][0-9]) gap="$gap.0" ;;
+            [0-9].[0-9] | [0-9][0-9].[0-9]) ;;
+            *) echo "::error::$thresholds gap '$gap' is not a number with at most one decimal" >&2; exit 1 ;;
+          esac
+          tenths=$((10#${measured/./} - 10#${gap/./}))
+          [ "$tenths" -gt 0 ] || tenths=0
+          new="$((tenths / 10)).$((tenths % 10))"
+          above="$(jq -n --argjson new "$new" --argjson old "$floor" '$new > $old')"
+          if [ "$above" != true ]; then
+            echo "measured $measured less the gap $gap is not above the floor $floor: the floor stays"
+            exit 0
+          fi
+          updated="$(jq --argjson floor "$new" --argjson measured "$measured" \
+            '.coverage.python.floor = $floor | .coverage.python.measured = $measured' "$thresholds")"
+          printf '%s\n' "$updated" > "$thresholds"
+          echo "raising the coverage floor from $floor to $new (measured $measured)"
+          echo 'raised=true' >> "$GITHUB_OUTPUT"
+
+      - name: Push the raised floor
+        if: steps.compute.outputs.raised == 'true'
+        env:
+          USAGE_QUERY_PUSH_KEY: ${{ secrets.MASTER_PUSH_DEPLOY_KEY }}
+          USAGE_QUERY_REPO: ${{ github.repository }}
+          USAGE_QUERY_BRANCH: ${{ github.event.repository.default_branch }}
+          USAGE_QUERY_SHA: ${{ github.event.workflow_run.head_sha }}
+        # As test-ratchet's report pushes: a fresh bare repository, the key in an
+        # agent of this step's own, GitHub's published host keys (api.github.com/meta)
+        # and a post-quantum key exchange. A plain push moves the branch only forward.
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/coverage-ratchet.XXXXXX")"
+          printf 'github.com %s\n' \
+            'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' \
+            'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=' \
+            'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=' \
+            > "$scratch/known_hosts"
+          eval "$(ssh-agent -s)" > /dev/null
+          trap 'ssh-agent -k > /dev/null' EXIT
+          printf '%s\n' "${USAGE_QUERY_PUSH_KEY%$'\n'}" | ssh-add -q -
+          unset USAGE_QUERY_PUSH_KEY
+          export GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=$scratch/known_hosts -o KexAlgorithms=sntrup761x25519-sha512@openssh.com"
+          remote="git@github.com:$USAGE_QUERY_REPO.git"
+          repo="$scratch/repo.git"
+          git init -q --bare "$repo"
+          tip() {
+            for pause in 5 10 20 40 ''; do
+              git -C "$repo" fetch -q --no-tags --depth=1 "$remote" "refs/heads/$USAGE_QUERY_BRANCH" && break
+              [ -n "$pause" ] || return 1
+              sleep "$pause"
+            done
+            git -C "$repo" rev-parse FETCH_HEAD
+          }
+          moved() {
+            echo "::notice::$USAGE_QUERY_BRANCH moved past $USAGE_QUERY_SHA (now $1): nothing pushed, the next push run ratchets again"
+            exit 0
+          }
+          now="$(tip)"
+          [ "$now" = "$USAGE_QUERY_SHA" ] || moved "$now"
+          blob="$(git -C "$repo" hash-object -w --no-filters "$GITHUB_WORKSPACE/.github/ci-thresholds.json")"
+          export GIT_INDEX_FILE="$scratch/index"
+          git -C "$repo" read-tree "$USAGE_QUERY_SHA"
+          git -C "$repo" update-index --add --cacheinfo "100644,$blob,.github/ci-thresholds.json"
+          tree="$(git -C "$repo" write-tree)"
+          commit="$(git -C "$repo" -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit-tree "$tree" -p "$USAGE_QUERY_SHA" -m 'ci: raise the coverage floor')"
+          for pause in 5 10 20 40 ''; do
+            if git -C "$repo" push -q "$remote" "$commit:refs/heads/$USAGE_QUERY_BRANCH"; then
+              now="$commit"
+            else
+              now="$(tip)"
+            fi
+            # A push whose answer was lost can have landed.
+            if [ "$now" = "$commit" ]; then
+              echo "pushed $commit, the raised floor, to $USAGE_QUERY_BRANCH"
+              exit 0
+            fi
+            [ "$now" = "$USAGE_QUERY_SHA" ] || moved "$now"
+            [ -z "$pause" ] || sleep "$pause"
+          done
+          echo "::error::the push was refused while $USAGE_QUERY_BRANCH stood at $USAGE_QUERY_SHA" >&2
+          exit 1
