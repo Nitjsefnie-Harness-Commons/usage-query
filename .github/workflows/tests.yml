@@ -172,6 +172,7 @@ jobs:
             python -m coverage report --format=markdown --precision=1
           } >> "$GITHUB_STEP_SUMMARY"
           python -m coverage xml -o coverage.xml
+          python -m coverage report --format=total --precision=1 > coverage-total.txt
 
       - name: Upload coverage.xml
         if: ${{ !cancelled() && steps.measure.conclusion == 'success' }}
@@ -181,10 +182,36 @@ jobs:
           path: coverage.xml
           if-no-files-found: error
 
+      - name: Upload the coverage total
+        if: ${{ !cancelled() && steps.measure.conclusion == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-total
+          path: coverage-total.txt
+          if-no-files-found: error
+
       - name: Coverage gate
         if: ${{ !cancelled() && steps.measure.conclusion == 'success' }}
-        # A RATCHET, not a target. 54 sits just under the 56.4%
-        # measured when this landed, so ordinary churn stays green and a real
-        # regression goes red. Raise the floor by hand as coverage climbs —
-        # never lower it to make a red build green.
-        run: python -m coverage report --fail-under=54 --precision=1
+        # A ratchet: the floor in .github/ci-thresholds.json, read at a pull
+        # request's base so a pull request cannot lower its own; coverage
+        # ratchet raises it after a default-branch push and never lowers it.
+        env:
+          USAGE_QUERY_EVENT: ${{ github.event_name }}
+          USAGE_QUERY_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          thresholds=.github/ci-thresholds.json
+          json="$(cat "$thresholds" 2> /dev/null || true)"
+          if [ "$USAGE_QUERY_EVENT" = pull_request ]; then
+            git cat-file -e "$USAGE_QUERY_BASE_SHA^{commit}" 2> /dev/null \
+              || git fetch --no-tags --depth=1 origin "$USAGE_QUERY_BASE_SHA"
+            listed="$(git ls-tree --name-only "$USAGE_QUERY_BASE_SHA" -- "$thresholds")"
+            if [ -n "$listed" ]; then
+              json="$(git show "$USAGE_QUERY_BASE_SHA:$thresholds")"
+            else
+              echo "the base $USAGE_QUERY_BASE_SHA has no $thresholds: reading the checkout's"
+            fi
+          fi
+          floor="$(jq -e '.coverage.python.floor | numbers' <<< "$json")" \
+            || { echo "::error::$thresholds holds no numeric coverage.python.floor" >&2; exit 1; }
+          echo "coverage floor: $floor"
+          python -m coverage report --fail-under="$floor" --precision=1
