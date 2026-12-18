@@ -9,6 +9,7 @@ import ssl
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 MAX_BODY = 1048576
@@ -141,11 +142,26 @@ def _tls_context():
     return context
 
 
+def _origin(url):
+    parts = urllib.parse.urlsplit(url)  # lowercases the scheme and host
+    return parts.scheme, parts.hostname, parts.port or {"http": 80, "https": 443}.get(parts.scheme)
+
+
+class _RedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Drops the credential headers when a redirect leaves the request's origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None and _origin(newurl) != _origin(req.full_url):
+            for name in ("Authorization", "Chatgpt-account-id"):  # Request capitalizes every header name
+                redirected.remove_header(name)
+        return redirected
+
+
 def urlopen(request, timeout):
     """urlopen whose whole request ends `timeout` s from now."""
     deadline = time.monotonic() + timeout
-    # A redirect handler joins this list.
-    opener = urllib.request.build_opener(_HTTPHandler(deadline), _HTTPSHandler(deadline, context=_tls_context()))
+    opener = urllib.request.build_opener(_HTTPHandler(deadline), _HTTPSHandler(deadline, context=_tls_context()), _RedirectHandler())
     return opener.open(request, timeout=timeout)
 
 

@@ -23,9 +23,9 @@ def _load():
 
 
 @contextmanager
-def _server(head, trickle=b"", tls=None):
-    """A loopback server answering one request with `head` at once, then `trickle` a byte per PAUSE: plain http on None, https on the `tls` context, or on False a bare socket that speaks TLS bytes to the client without ever handshaking."""
-    listener, done = socket.create_server(("127.0.0.1", 0)), threading.Event()
+def _server(head, trickle=b"", tls=None, seen=None):
+    """A loopback server answering one request with `head` at once, then `trickle` a byte per PAUSE: plain http on None, https on the `tls` context, or on False a bare socket that speaks TLS bytes to the client without ever handshaking; the request lands in `seen`."""
+    listener, done, seen = socket.create_server(("127.0.0.1", 0)), threading.Event(), [] if seen is None else seen
     listener.settimeout(5)  # a client that never connects fails the test instead of hanging the suite
 
     def serve():
@@ -33,13 +33,13 @@ def _server(head, trickle=b"", tls=None):
             request = b""
             while tls is not False and b"\r\n\r\n" not in request:  # on False skip reading: the handshake bytes go out the moment the client connects, not after its ClientHello
                 request += conn.recv(4096) or b"\r\n\r\n"
+            seen.append(request)
             conn.sendall(head)
             for byte in trickle:
                 if done.wait(PAUSE):
                     return
                 conn.sendall(bytes([byte]))
-    worker = threading.Thread(target=serve)
-    worker.start()
+    (worker := threading.Thread(target=serve)).start()
     try:
         yield f"{'http' if tls is None else 'https'}://127.0.0.1:{listener.getsockname()[1]}/"
     finally:
@@ -48,8 +48,14 @@ def _server(head, trickle=b"", tls=None):
         worker.join()
 
 
-def _head(status, length):
-    return f"HTTP/1.1 {status}\r\nContent-Length: {length}\r\nLocation: /\r\nConnection: close\r\n\r\n".encode()
+def _head(status, length, location="/"):
+    return f"HTTP/1.1 {status}\r\nContent-Length: {length}\r\nLocation: {location}\r\nConnection: close\r\n\r\n".encode()
+
+
+@contextmanager
+def _redirecting(target, status="302 Found", tls=None, seen=None):
+    with target as location, _server(_head(status, 0, location), tls=tls, seen=seen) as url:
+        yield url
 
 
 def test_a_body_reads_whole_up_to_the_cap_and_one_byte_over_is_refused_unread_past_it(tmp):
@@ -72,10 +78,11 @@ def test_a_body_reads_whole_up_to_the_cap_and_one_byte_over_is_refused_unread_pa
                         http.read(response)
                         raise AssertionError(f"{url} {status}: an over-cap body was read")
                     assert inner.length == extra - 1, (url, status, inner.length)
-            with _server(_head("302 Found", http.MAX_BODY + 100) + b"a" * (http.MAX_BODY + 100), tls=tls) as url, mock.patch.object(http.urllib.request.HTTPRedirectHandler, "http_error_302", autospec=True, side_effect=http.urllib.request.HTTPRedirectHandler.http_error_302) as redirect, suppress(http.BodyTooLarge):
-                http.urlopen(url, timeout=5)  # urllib reads a redirect's body before following it
-                raise AssertionError(f"{url}: a redirect's over-cap body was read")
-            assert redirect.call_args.args[2].isclosed(), f"{url}: the refused redirect body left its response open"  # args: handler, request, response
+            for server in (_server(_head("302 Found", http.MAX_BODY + 100) + b"a" * (http.MAX_BODY + 100), tls=tls), _redirecting(_server(_head("200 OK", http.MAX_BODY + 1) + b"a" * (http.MAX_BODY + 1)), tls=tls)):
+                with server as url, mock.patch.object(http.urllib.request.HTTPRedirectHandler, "http_error_302", autospec=True, side_effect=http.urllib.request.HTTPRedirectHandler.http_error_302) as redirect, suppress(http.BodyTooLarge):
+                    http.read(http.urlopen(url, timeout=5))  # urllib reads a redirect's body before following it
+                    raise AssertionError(f"{url}: a redirect's or its target's over-cap body was read")
+                assert redirect.call_args.args[2].isclosed(), f"{url}: the refused redirect body left its response open"  # args: handler, request, response
     assert len(loads) <= 1, f"the default TLS context was built {len(loads)} times for 4 requests"
 
 
@@ -85,7 +92,7 @@ def test_a_stalled_lookup_and_a_trickled_handshake_headers_or_body_fail_at_the_d
     lax_connect = mock.patch.object(socket.socket, "connect", lambda sock, target, real=socket.socket.connect: real(sock, target) or sock.settimeout(BOUND))  # only the handshake's own share of the deadline can end it in time
     read_deadline_only = mock.patch.object(http, "_remaining", lambda deadline, real=http._remaining: real(deadline) if traceback.extract_stack(limit=2)[0].name == "readinto" else BOUND)  # a loaded machine can pass DEADLINE before sending
     trickles = [(case, _server(head, trickle, tls), read_deadline_only) for tls in (None, _TLS_SERVER) for case, head, trickle in (("headers", b"", b"HTTP/1.1 200 OK\r\n" + b"X: y\r\n" * 33), ("body", _head("200 OK", 200), b"a" * 200))]
-    for case, server, patch in [*trickles, ("lookup", nullcontext("http://127.0.0.1:9/"), stalled), ("handshake", _server(b"", b"\x16\x03\x03\x40\x00" + bytes(195), False), lax_connect)]:
+    for case, server, patch in [*trickles, ("lookup", nullcontext("http://127.0.0.1:9/"), stalled), ("handshake", _server(b"", b"\x16\x03\x03\x40\x00" + bytes(195), False), lax_connect), ("redirect target's body", _redirecting(_server(_head("200 OK", 200), b"a" * 200)), read_deadline_only)]:
         with mock.patch.object(http, "_tls_context", lambda: _TLS_CLIENT), patch, server as url:
             started = time.monotonic()
             try:
@@ -94,6 +101,15 @@ def test_a_stalled_lookup_and_a_trickled_handshake_headers_or_body_fail_at_the_d
                 raise AssertionError(f"{case} {url}: no timeout")
             except Exception as error:  # any failure, the missing timeout included, fails with its case; only a timeout passes (the lookup's and the handshake's arrive in a URLError)
                 assert (elapsed := time.monotonic() - started) < BOUND and isinstance(getattr(error, "reason", error), TimeoutError) and http.never_sent(error) is (patch is not read_deadline_only), f"{case} {url} after {elapsed:.2f} s: {''.join(traceback.format_exception(error))}"
+
+
+def test_a_redirect_to_another_origin_carries_no_credential_and_one_within_it_keeps_them(tmp):
+    http, sent = _load(), {"Authorization": "Bearer test-token", "ChatGPT-Account-Id": "test-account"}
+    for old, new, kept in (("https://a.test/", "http://a.test/", False), ("https://a.test:8443/", "http://a.test:8443/", False), ("https://a.test/", "https://a.test:8443/", False), ("http://a.test/", "http://b.test/", False), ("https://A.test/x", "https://a.test:443/y", True), ("http://a.test:80/", "http://a.TEST/z", True)):
+        assert http._RedirectHandler().redirect_request(request := http.urllib.request.Request(old, headers=sent), None, 302, "Found", {}, new).headers == (request.headers if kept else {}), (old, new, kept)
+    for tls, data, status in ((None, None, "301 Moved Permanently"), (_TLS_SERVER, b"", "302 Found"), (None, b"", "303 See Other")):
+        with mock.patch.object(http, "_tls_context", lambda: _TLS_CLIENT), _redirecting(_server(_head("200 OK", 2) + b"ok", seen=(seen := [])), status, tls, seen) as url, http.urlopen(http.urllib.request.Request(url, data, sent), timeout=5) as response:
+            assert http.read(response) == b"ok" and [(b"test-token" in got, b"test-account" in got, got[:4]) for got in seen] == [(True, True, b"GET " if data is None else b"POST"), (False, False, b"GET ")], (status, seen)
 
 
 def test_only_a_failure_before_the_request_was_handed_over_counts_as_never_sent(tmp):
