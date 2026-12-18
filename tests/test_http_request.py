@@ -53,8 +53,8 @@ def _head(status, length, location="/"):
 
 
 @contextmanager
-def _redirecting(target, status="302 Found", tls=None, seen=None, slow=0):
-    with target as location, _server((head := _head(status, 0, location))[:len(head) - slow], head[len(head) - slow:], tls, seen) as url:  # the redirect's last `slow` bytes trickle
+def _redirecting(target, status="302 Found", tls=None, seen=None):
+    with target as location, _server(_head(status, 0, location), tls=tls, seen=seen) as url:
         yield url
 
 
@@ -91,7 +91,7 @@ def test_a_stalled_lookup_and_a_trickled_handshake_headers_or_body_fail_at_the_d
     lax_connect = mock.patch.object(socket.socket, "connect", lambda sock, target, real=socket.socket.connect: real(sock, target) or sock.settimeout(BOUND))  # only the handshake's own share of the deadline can end it in time
     read_deadline_only = mock.patch.object(http, "_remaining", lambda deadline, real=http._remaining: real(deadline) if traceback.extract_stack(limit=2)[0].name == "readinto" else BOUND)  # a loaded machine can pass DEADLINE before sending
     trickles = [(case, _server(head, trickle, tls), read_deadline_only) for tls in (None, _TLS_SERVER) for case, head, trickle in (("headers", b"", b"HTTP/1.1 200 OK\r\n" + b"X: y\r\n" * 33), ("body", _head("200 OK", 200), b"a" * 200))]
-    for case, server, patch in [*trickles, ("lookup", nullcontext("http://127.0.0.1:9/"), stalled), ("handshake", _server(b"", b"\x16\x03\x03\x40\x00" + bytes(195), False), lax_connect), ("redirect, then its target's body", _redirecting(_server(_head("200 OK", 5), b"a" * 5), slow=8), read_deadline_only)]:
+    for case, server, patch in [*trickles, ("lookup", nullcontext("http://127.0.0.1:9/"), stalled), ("handshake", _server(b"", b"\x16\x03\x03\x40\x00" + bytes(195), False), lax_connect), ("redirect target's body", _redirecting(_server(_head("200 OK", 200), b"a" * 200)), read_deadline_only)]:
         with mock.patch.object(http, "_tls_context", lambda: _TLS_CLIENT), patch, server as url:
             started = time.monotonic()
             try:
@@ -107,8 +107,8 @@ def test_a_redirect_to_another_origin_carries_no_credential_and_one_within_it_ke
     for old, new, kept in (("https://a.test/", "http://a.test/", False), ("https://a.test:8443/", "http://a.test:8443/", False), ("https://a.test/", "https://a.test:8443/", False), ("http://a.test/", "http://b.test/", False), ("https://A.test/x", "https://a.test:443/y", True), ("http://a.test:80/", "http://a.TEST/z", True)):
         assert http._RedirectHandler().redirect_request(request := http.urllib.request.Request(old, headers=sent), None, 302, "Found", {}, new).headers == (request.headers if kept else {}), (old, new, kept)
     for tls, data, status in ((None, None, "301 Moved Permanently"), (_TLS_SERVER, b"", "302 Found"), (None, b"", "303 See Other")):
-        with mock.patch.object(http, "_tls_context", lambda: _TLS_CLIENT), _redirecting(_server(_head("200 OK", 2) + b"ok", seen=(seen := [])), status, tls, seen) as url, http.urlopen(http.urllib.request.Request(url, data, sent), timeout=5) as response:
-            assert http.read(response) == b"ok" and [(b"test-token" in got, b"test-account" in got, got[:4]) for got in seen] == [(True, True, b"GET " if data is None else b"POST"), (False, False, b"GET ")], (status, seen)
+        with mock.patch.object(http, "_tls_context", lambda: _TLS_CLIENT), mock.patch.object(http, "_connection", wraps=http._connection) as connection, _redirecting(_server(_head("200 OK", 2) + b"ok", seen=(seen := [])), status, tls, seen) as url, http.urlopen(http.urllib.request.Request(url, data, sent), timeout=5) as response:
+            assert http.read(response) == b"ok" and [(b"test-token" in got, b"test-account" in got, got[:4]) for got in seen] == [(True, True, b"GET " if data is None else b"POST"), (False, False, b"GET ")] and [call.args[1] for call in connection.call_args_list] == [connection.call_args.args[1]] * 2, (status, seen, connection.call_args_list)  # one deadline over both hops
     try:
         raise AssertionError(f"a redirect to ftp, outside the deadline, was followed: {http._RedirectHandler().redirect_request(http.urllib.request.Request('https://a.test/', headers=sent), None, 302, 'Found', {}, 'ftp://a.test/')}")
     except urllib.error.HTTPError as refused:
