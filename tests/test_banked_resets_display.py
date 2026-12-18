@@ -33,8 +33,7 @@ _FULL_RESET = [{"id": "cred_1", "title": "Full reset", "status": "available", "e
 def _main_text(mod, codex=None, zai=None, argv=()):
     """main(argv) rendered as text (or JSON) with the provider results pinned.
 
-    Providers not handed a result stay not-configured, which a default sweep
-    reports as unconfigured -- a silent exit -- rather than as an error."""
+    Providers not handed a result stay not-configured, which a default sweep reports as unconfigured -- a silent exit -- rather than as an error."""
     absent = mod.ProviderNotConfigured("not configured on this machine")
 
     def pinned(value):
@@ -52,8 +51,7 @@ def _main_text(mod, codex=None, zai=None, argv=()):
 
 
 def _codex_result(mod, count=None, credit_rows=None, five_hour=True):
-    """A Codex result that went through the real normalizer, so the public
-    banked_resets key is present exactly as a live query would carry it."""
+    """A Codex result that went through the real normalizer, so the public banked_resets key is present exactly as a live query would carry it."""
     shape = {"rateLimits": {"secondary": {"usedPercent": 73.0, "resetsAt": 1799058900, "windowDurationMins": 10080}}}
     if five_hour:
         shape["rateLimits"]["primary"] = {"usedPercent": 10.0, "resetsAt": 1798809600, "windowDurationMins": 300}
@@ -66,8 +64,7 @@ def _codex_result(mod, count=None, credit_rows=None, five_hour=True):
 
 
 def _zai_result(mod, available=None, stale_age=None):
-    """A z.ai-shaped result for the rendering half of main(). The annotation
-    and the footer read _weekly_resets, which is theirs to carry."""
+    """A z.ai-shaped result for the rendering half of main(). The annotation and the footer read _weekly_resets, which is theirs to carry."""
     res = {"five_hour": {"pct": 5.0, "pace_pct": 18.0, "recover_in": None, "resets_at": "r", "resets_in": "4h"}, "weekly": {"pct": 59.0, "pace_pct": 30.0, "recover_in": "2d1h", "resets_at": "r", "resets_in": "1d22h"}}
     if available is not None:
         block = {"available": available, "earliest_expires_at": "2026-10-28 17:13" + mod._TZ_NOTE, "earliest_expires_in": "27d22h"}
@@ -91,9 +88,7 @@ def test_identical_annotation_for_a_zai_block_and_a_codex_block(tmp):
 
 
 def test_codex_annotation_rides_the_first_row_and_the_old_footer_is_gone(tmp):
-    """A Full reset restores every window, so the annotation rides the first
-    whole-account row -- the one carrying the account name -- and the old
-    'Codex banked resets:' line is gone."""
+    """A Full reset restores every window, so the annotation rides the first whole-account row -- the one carrying the account name -- and the old 'Codex banked resets:' line is gone."""
     del tmp
     mod = _load()
     with _frozen_clock(mod, FROZEN):
@@ -106,8 +101,7 @@ def test_codex_annotation_rides_the_first_row_and_the_old_footer_is_gone(tmp):
 
 
 def test_the_spend_hint_prints_once_per_provider(tmp):
-    """One footer line per provider that has any available, in one shape:
-    what it says about spending is the only per-provider part."""
+    """One footer line per provider that has any available, in one shape: what it says about spending is the only per-provider part."""
     del tmp
     mod = _load()
     codex = _codex_result(mod, count=1, credit_rows=_FULL_RESET)
@@ -117,8 +111,7 @@ def test_the_spend_hint_prints_once_per_provider(tmp):
 
 
 def test_banked_resets_json_carries_both_providers(tmp):
-    """One public shape beside the private keys, which stay for the tools
-    already reading them."""
+    """One public shape beside the private keys, which stay for the tools already reading them."""
     del tmp
     mod = _load()
     codex = _codex_result(mod, count=1, credit_rows=_FULL_RESET)
@@ -132,8 +125,7 @@ def test_banked_resets_json_carries_both_providers(tmp):
 
 
 def test_zai_json_carries_banked_resets_from_the_real_envelope(tmp):
-    """query_zai adds the public key beside _weekly_resets, windows naming the
-    row the reset restores."""
+    """query_zai adds the public key beside _weekly_resets, windows naming the row the reset restores."""
     mod = _load()
     resets = _reset_envelope([_entry(2, "2026-10-29 00:13:36")])
     text, _ = _query(mod, tmp, resets, argv=["--zai", "--json"])
@@ -145,8 +137,7 @@ def test_zai_json_carries_banked_resets_from_the_real_envelope(tmp):
 
 
 def test_zero_available_is_silent_and_json_carries_no_key(tmp):
-    """Nothing to spend is not news: no annotation, no footer, and no public
-    key -- while the private blocks still say 0."""
+    """Nothing to spend is not news: no annotation, no footer, and no public key -- while the private blocks still say 0."""
     del tmp
     mod = _load()
     text = _main_text(mod, codex=_codex_result(mod, count=0), zai=_zai_result(mod, available=0))
@@ -160,8 +151,7 @@ def test_zero_available_is_silent_and_json_carries_no_key(tmp):
 
 
 def test_a_credit_without_an_expiry_reads_does_not_expire(tmp):
-    """A credit the backend sent with no expiry never expires; the
-    annotation says so in the shared parenthetical shape."""
+    """A credit the backend sent with no expiry never expires; the annotation says so in the shared parenthetical shape."""
     del tmp
     mod = _load()
     codex = _codex_result(mod, count=1, credit_rows=[{"id": "cred_1", "title": "Full reset", "status": "available", "expiresAt": None}])
@@ -173,9 +163,7 @@ def test_a_credit_without_an_expiry_reads_does_not_expire(tmp):
 
 
 def test_a_count_without_detail_prints_a_bare_note(tmp):
-    """The app-server omits the per-credit detail on its periodic refresh, so
-    a count with no named credits reads without a parenthetical -- it cannot
-    claim an expiry it was never told."""
+    """The app-server omits the per-credit detail on its periodic refresh, so a count with no named credits reads without a parenthetical -- it cannot claim an expiry it was never told."""
     del tmp
     mod = _load()
     codex = _codex_result(mod, count=1)
@@ -188,8 +176,7 @@ def test_a_count_without_detail_prints_a_bare_note(tmp):
 
 
 def test_zai_annotation_keeps_the_cached_age(tmp):
-    """The reset list has a cache of its own; a note answered from an old one
-    says so, as it always has."""
+    """The reset list has a cache of its own; a note answered from an old one says so, as it always has."""
     del tmp
     mod = _load()
     res = _zai_result(mod, available=2, stale_age=600)
@@ -198,9 +185,7 @@ def test_zai_annotation_keeps_the_cached_age(tmp):
 
 
 def test_codex_annotates_the_weekly_row_when_no_five_hour_exists(tmp):
-    """A Codex account can carry only a weekly window (the live pro plan has
-    looked exactly like this); 'first whole-account row' follows the rows,
-    and the JSON windows list what is present."""
+    """A Codex account can carry only a weekly window (the live pro plan has looked exactly like this); 'first whole-account row' follows the rows, and the JSON windows list what is present."""
     del tmp
     mod = _load()
     with _frozen_clock(mod, FROZEN):
@@ -214,8 +199,7 @@ def test_codex_annotates_the_weekly_row_when_no_five_hour_exists(tmp):
 
 
 def test_claude_and_kimi_report_no_banked_resets(tmp):
-    """Providers without the concept stay untouched: a result carrying only
-    the shared window keys renders no annotation and no footer."""
+    """Providers without the concept stay untouched: a result carrying only the shared window keys renders no annotation and no footer."""
     del tmp
     mod = _load()
     bare = {"five_hour": {"pct": 6.0, "pace_pct": 84.0, "recover_in": None, "resets_at": "r", "resets_in": "49m"}}
