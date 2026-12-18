@@ -1,4 +1,449 @@
 {
   "schema_version": 2,
-  "cells": {}
+  "cells": {
+    "macos-latest-py3.14": {
+      "tests/test_banked_resets_display.py": [
+        0.49
+      ],
+      "tests/test_cache_store.py": [
+        0.3
+      ],
+      "tests/test_claude_absent_five_hour.py": [
+        0.14
+      ],
+      "tests/test_claude_accounts.py": [
+        2.18
+      ],
+      "tests/test_claude_accounts_lock.py": [
+        2.16
+      ],
+      "tests/test_claude_backoff.py": [
+        0.19
+      ],
+      "tests/test_claude_pending_swap.py": [
+        1.61
+      ],
+      "tests/test_claude_rotation.py": [
+        0.56
+      ],
+      "tests/test_codex_credits.py": [
+        0.25
+      ],
+      "tests/test_http_request.py": [
+        2.08
+      ],
+      "tests/test_locks.py": [
+        3.02
+      ],
+      "tests/test_login_during_refresh.py": [
+        0.04
+      ],
+      "tests/test_openrouter_balance.py": [
+        7.22
+      ],
+      "tests/test_package_contract.py": [
+        0.28
+      ],
+      "tests/test_refresh_coordination.py": [
+        2.22
+      ],
+      "tests/test_run_sweep.py": [
+        0.29
+      ],
+      "tests/test_skip_rule.py": [
+        0.68
+      ],
+      "tests/test_stale_error.py": [
+        1.46
+      ],
+      "tests/test_terminal_text.py": [
+        0.07
+      ],
+      "tests/test_usage_query_behavior.py": [
+        0.44
+      ],
+      "tests/test_usage_query_oauth.py": [
+        0.44
+      ],
+      "tests/test_workflows.py": [
+        0.65
+      ],
+      "tests/test_zai_schedule.py": [
+        0.03
+      ],
+      "tests/test_zai_weekly_resets.py": [
+        0.46
+      ]
+    },
+    "macos-latest-py3.15": {
+      "tests/test_banked_resets_display.py": [
+        0.33
+      ],
+      "tests/test_cache_store.py": [
+        0.07
+      ],
+      "tests/test_claude_absent_five_hour.py": [
+        0.12
+      ],
+      "tests/test_claude_accounts.py": [
+        0.78
+      ],
+      "tests/test_claude_accounts_lock.py": [
+        1.01
+      ],
+      "tests/test_claude_backoff.py": [
+        0.24
+      ],
+      "tests/test_claude_pending_swap.py": [
+        0.9
+      ],
+      "tests/test_claude_rotation.py": [
+        0.37
+      ],
+      "tests/test_codex_credits.py": [
+        0.2
+      ],
+      "tests/test_http_request.py": [
+        2.13
+      ],
+      "tests/test_locks.py": [
+        3.24
+      ],
+      "tests/test_login_during_refresh.py": [
+        0.06
+      ],
+      "tests/test_openrouter_balance.py": [
+        6.66
+      ],
+      "tests/test_package_contract.py": [
+        0.26
+      ],
+      "tests/test_refresh_coordination.py": [
+        2.26
+      ],
+      "tests/test_run_sweep.py": [
+        0.42
+      ],
+      "tests/test_skip_rule.py": [
+        0.62
+      ],
+      "tests/test_stale_error.py": [
+        1.29
+      ],
+      "tests/test_terminal_text.py": [
+        0.09
+      ],
+      "tests/test_usage_query_behavior.py": [
+        0.5
+      ],
+      "tests/test_usage_query_oauth.py": [
+        0.5
+      ],
+      "tests/test_workflows.py": [
+        0.85
+      ],
+      "tests/test_zai_schedule.py": [
+        0.06
+      ],
+      "tests/test_zai_weekly_resets.py": [
+        0.52
+      ]
+    },
+    "ubuntu-latest-py3.14": {
+      "tests/test_banked_resets_display.py": [
+        0.73
+      ],
+      "tests/test_cache_store.py": [
+        0.15
+      ],
+      "tests/test_claude_absent_five_hour.py": [
+        0.2
+      ],
+      "tests/test_claude_accounts.py": [
+        1.25
+      ],
+      "tests/test_claude_accounts_lock.py": [
+        1.45
+      ],
+      "tests/test_claude_backoff.py": [
+        0.31
+      ],
+      "tests/test_claude_pending_swap.py": [
+        1.09
+      ],
+      "tests/test_claude_rotation.py": [
+        0.44
+      ],
+      "tests/test_codex_credits.py": [
+        0.2
+      ],
+      "tests/test_http_request.py": [
+        2.0
+      ],
+      "tests/test_locks.py": [
+        2.76
+      ],
+      "tests/test_login_during_refresh.py": [
+        0.06
+      ],
+      "tests/test_openrouter_balance.py": [
+        8.59
+      ],
+      "tests/test_package_contract.py": [
+        0.35
+      ],
+      "tests/test_refresh_coordination.py": [
+        1.61
+      ],
+      "tests/test_run_sweep.py": [
+        0.33
+      ],
+      "tests/test_skip_rule.py": [
+        0.76
+      ],
+      "tests/test_stale_error.py": [
+        1.45
+      ],
+      "tests/test_terminal_text.py": [
+        0.15
+      ],
+      "tests/test_usage_query_behavior.py": [
+        0.69
+      ],
+      "tests/test_usage_query_oauth.py": [
+        0.74
+      ],
+      "tests/test_workflows.py": [
+        0.33
+      ],
+      "tests/test_zai_schedule.py": [
+        0.04
+      ],
+      "tests/test_zai_weekly_resets.py": [
+        0.67
+      ]
+    },
+    "ubuntu-latest-py3.15": {
+      "tests/test_banked_resets_display.py": [
+        0.58
+      ],
+      "tests/test_cache_store.py": [
+        0.14
+      ],
+      "tests/test_claude_absent_five_hour.py": [
+        0.14
+      ],
+      "tests/test_claude_accounts.py": [
+        0.97
+      ],
+      "tests/test_claude_accounts_lock.py": [
+        1.33
+      ],
+      "tests/test_claude_backoff.py": [
+        0.29
+      ],
+      "tests/test_claude_pending_swap.py": [
+        0.87
+      ],
+      "tests/test_claude_rotation.py": [
+        0.47
+      ],
+      "tests/test_codex_credits.py": [
+        0.27
+      ],
+      "tests/test_http_request.py": [
+        2.05
+      ],
+      "tests/test_locks.py": [
+        2.59
+      ],
+      "tests/test_login_during_refresh.py": [
+        0.05
+      ],
+      "tests/test_openrouter_balance.py": [
+        8.06
+      ],
+      "tests/test_package_contract.py": [
+        0.4
+      ],
+      "tests/test_refresh_coordination.py": [
+        1.56
+      ],
+      "tests/test_run_sweep.py": [
+        0.32
+      ],
+      "tests/test_skip_rule.py": [
+        0.66
+      ],
+      "tests/test_stale_error.py": [
+        1.43
+      ],
+      "tests/test_terminal_text.py": [
+        0.1
+      ],
+      "tests/test_usage_query_behavior.py": [
+        0.67
+      ],
+      "tests/test_usage_query_oauth.py": [
+        0.65
+      ],
+      "tests/test_workflows.py": [
+        0.28
+      ],
+      "tests/test_zai_schedule.py": [
+        0.04
+      ],
+      "tests/test_zai_weekly_resets.py": [
+        0.58
+      ]
+    },
+    "windows-latest-py3.14": {
+      "tests/test_banked_resets_display.py": [
+        0.59
+      ],
+      "tests/test_cache_store.py": [
+        0.19
+      ],
+      "tests/test_claude_absent_five_hour.py": [
+        0.18
+      ],
+      "tests/test_claude_accounts.py": [
+        2.0
+      ],
+      "tests/test_claude_accounts_lock.py": [
+        3.66
+      ],
+      "tests/test_claude_backoff.py": [
+        0.35
+      ],
+      "tests/test_claude_pending_swap.py": [
+        3.1
+      ],
+      "tests/test_claude_rotation.py": [
+        0.82
+      ],
+      "tests/test_codex_credits.py": [
+        0.43
+      ],
+      "tests/test_http_request.py": [
+        2.59
+      ],
+      "tests/test_locks.py": [
+        3.28
+      ],
+      "tests/test_login_during_refresh.py": [
+        0.46
+      ],
+      "tests/test_openrouter_balance.py": [
+        5.3
+      ],
+      "tests/test_package_contract.py": [
+        0.64
+      ],
+      "tests/test_refresh_coordination.py": [
+        4.69
+      ],
+      "tests/test_run_sweep.py": [
+        0.44
+      ],
+      "tests/test_skip_rule.py": [
+        1.28
+      ],
+      "tests/test_stale_error.py": [
+        2.53
+      ],
+      "tests/test_terminal_text.py": [
+        0.21
+      ],
+      "tests/test_usage_query_behavior.py": [
+        1.13
+      ],
+      "tests/test_usage_query_oauth.py": [
+        1.06
+      ],
+      "tests/test_workflows.py": [
+        0.04
+      ],
+      "tests/test_zai_schedule.py": [
+        0.05
+      ],
+      "tests/test_zai_weekly_resets.py": [
+        1.38
+      ]
+    },
+    "windows-latest-py3.15": {
+      "tests/test_banked_resets_display.py": [
+        0.41
+      ],
+      "tests/test_cache_store.py": [
+        0.12
+      ],
+      "tests/test_claude_absent_five_hour.py": [
+        0.16
+      ],
+      "tests/test_claude_accounts.py": [
+        0.99
+      ],
+      "tests/test_claude_accounts_lock.py": [
+        1.53
+      ],
+      "tests/test_claude_backoff.py": [
+        0.25
+      ],
+      "tests/test_claude_pending_swap.py": [
+        1.1
+      ],
+      "tests/test_claude_rotation.py": [
+        0.61
+      ],
+      "tests/test_codex_credits.py": [
+        0.18
+      ],
+      "tests/test_http_request.py": [
+        2.07
+      ],
+      "tests/test_locks.py": [
+        3.14
+      ],
+      "tests/test_login_during_refresh.py": [
+        0.06
+      ],
+      "tests/test_openrouter_balance.py": [
+        4.39
+      ],
+      "tests/test_package_contract.py": [
+        0.43
+      ],
+      "tests/test_refresh_coordination.py": [
+        3.51
+      ],
+      "tests/test_run_sweep.py": [
+        0.28
+      ],
+      "tests/test_skip_rule.py": [
+        1.0
+      ],
+      "tests/test_stale_error.py": [
+        2.17
+      ],
+      "tests/test_terminal_text.py": [
+        0.09
+      ],
+      "tests/test_usage_query_behavior.py": [
+        1.17
+      ],
+      "tests/test_usage_query_oauth.py": [
+        0.79
+      ],
+      "tests/test_workflows.py": [
+        0.03
+      ],
+      "tests/test_zai_schedule.py": [
+        0.03
+      ],
+      "tests/test_zai_weekly_resets.py": [
+        0.83
+      ]
+    }
+  }
 }
