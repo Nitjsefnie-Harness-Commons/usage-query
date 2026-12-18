@@ -2183,7 +2183,7 @@ def _banked_spend_note(name, route):
 
 
 def query_codex(errors=None):
-    """Normalized Codex windows, tagging every cached snapshot with its age.
+    """Normalized Codex quota windows; a cached one has '_cache_age' (s).
 
     A failed live fetch serves the last cached payload however stale, tagged
     with '_stale_age' (seconds) and '_stale_error' (the failure, as
@@ -2198,12 +2198,9 @@ def query_codex(errors=None):
         account = full["tokens"]["account_id"]
     except Exception as e:
         full = e if full is None else full
-    now = time.time()
-    c, data, stale = cache_store.read(CODEX_CACHE, CODEX_CACHE_TTL, account, now)
+    c, data, stale = cache_store.read(CODEX_CACHE, CODEX_CACHE_TTL, account)
     data, stale_age, stale_error = cache_store.serve_held(c, data, stale)
-    cache_age = None
-    if data is not None:
-        cache_age = max(0, int(now - float(c["fetched_at"])))
+    cache_age = None if data is None else cache_store.cached_age(c, time.time())
     if data is None:
         try:
             data = _codex_rate_limits(errors, full)
@@ -2213,16 +2210,9 @@ def query_codex(errors=None):
             if stale is None:
                 raise
             data, stale_age = stale
-            cache_age = stale_age
-            stale_error = f"{type(e).__name__}: {e}"
-    out = _normalize_codex(data)
-    if cache_age is not None:
-        out["_cache_age"] = cache_age
-    if stale_age:
-        out["_stale_age"] = stale_age
-    if stale_error:
-        out["_stale_error"] = stale_error
-    return out
+            cache_age, stale_error = stale_age, f"{type(e).__name__}: {e}"
+    tags = {"_cache_age": cache_age, "_stale_age": stale_age or None, "_stale_error": stale_error}
+    return _normalize_codex(data) | {k: v for k, v in tags.items() if v is not None}
 
 
 _TZ_NOTE = " machine-local (already adjusted; use as-is, no tz conversion)"
@@ -2239,9 +2229,9 @@ def _table_rows(account, res):
     `; refresh failed: <error>` after the age when a live fetch raised) and
     `per-model caps not read: <reason>` for an unread _scoped list (no reason when it
     is the refresh error already shown). Window labels are duration-style (5h, 7d, 7d:Fable)."""
-    stale, failed, unread = res.get("_cache_age", res.get("_stale_age")), res.get("_stale_error"), res.get("_scoped_unread")
-    notes = [f"cached {stale}s" + (f"; refresh failed: {failed}" if failed else "")] if stale is not None else []
-    notes += ["per-model caps not read" + ("" if stale and unread == failed else f": {unread}")] if unread else []
+    age, failed, unread = res.get("_cache_age", res.get("_stale_age")), res.get("_stale_error"), res.get("_scoped_unread")
+    notes = [f"cached {age}s" + (f"; refresh failed: {failed}" if failed else "")] if age is not None else []
+    notes += ["per-model caps not read" + ("" if age and unread == failed else f": {unread}")] if unread else []
     name = account + (f" ({'; '.join(notes)})" if notes else "")
     # The banked-resets annotation is one shape for every provider; only its
     # placement differs. z.ai's weekly reset restores the weekly window, so it
