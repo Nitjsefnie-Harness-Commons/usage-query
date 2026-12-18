@@ -11,11 +11,11 @@ import _util
 @pytest.fixture(scope="session", autouse=True)
 def run_dir():
     stdin = os.dup(0)
-    devnull = os.open(os.devnull, os.O_RDONLY)
-    os.dup2(devnull, 0)  # a test's subprocesses inherit it
-    os.close(devnull)
+    with open(os.devnull, "rb") as devnull:
+        os.dup2(devnull.fileno(), 0)  # a test's subprocesses inherit it
     try:
-        _util.sweep_dead_runs(tempfile.gettempdir())
+        if os.environ.get("PYTEST_XDIST_WORKER", "gw0") == "gw0":  # one sweeper: concurrent Windows sweeps can strand an unmarked directory
+            _util.sweep_dead_runs(tempfile.gettempdir())
         with _util.run_directory() as run:
             yield run
     finally:
@@ -37,7 +37,7 @@ def _stray_skip(report, what):
     xfail = getattr(report, "wasxfail", None)
     if report.skipped or xfail is not None:
         why = report.longrepr[-1] if xfail is None else xfail
-        report.outcome, report.longrepr = "failed", f"{what} gave {'a skip' if xfail is None else 'an xfail'} ({why}); only _util.skip may skip a test"
+        report.outcome, report.longrepr = "failed", f"{what} gave {'a skip' if xfail is None else 'an xpass' if report.passed else 'an xfail'} ({why}); only _util.skip may skip a test"
         vars(report).pop("wasxfail", None)
     return report
 
