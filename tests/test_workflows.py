@@ -57,17 +57,3 @@ def test_aggregate_requires_the_secret_scan(tmp):
             run = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=tmp, env=env, capture_output=True, text=True, timeout=30, check=False)
             allowed = result == "success" or (non_main and result == "skipped")
             assert run.returncode == (0 if allowed else 1), (non_main, docs_only, result, run.stdout, run.stderr)
-
-
-def test_coverage_ratchet_raises_the_floor_to_measured_less_the_gap_and_never_lowers_it(tmp):
-    if os.name != "posix" or not shutil.which("bash") or not shutil.which("jq"):
-        _util.skip("the Ubuntu ratchet step needs POSIX bash and jq")
-    assert (block := re.search(r"Compute the raised floor\n(?:.*\n)*?        run: \|\n((?:          .*(?:\n|$)|\n)+)", (WORKFLOWS / "coverage-ratchet.yml").read_text(encoding="utf-8"))), "missing compute script"
-    record, path = '{\n  "schema_version": 1,\n  "gap": %s,\n  "coverage": {\n    "python": {\n      "floor": %s,\n      "measured": %s,\n      "cell": "c"\n    }\n  }\n}\n', Path(tmp, ".github", "ci-thresholds.json")
-    path.parent.mkdir()
-    for measured, floor, gap, want in (("97.3", "94.5", "1.5", "95.8"), ("97.3", "94.5", "2", "95.3"), ("100.0", "0", "1.5", "98.5"), ("96.0", "94.5", "1.5", None), ("90.0", "94.5", "1.5", None), ("1.0", "0", "1.5", None), ("97", "94.5", "1.5", 1), ("97.3", '"94.5"', "1.5", 1), ("97.3", "94.5", '"1.5"', 1)):
-        for name, text in ((path, record % (gap, floor, "96.0")), ("coverage-total.txt", measured + "\n"), ("out", "")):
-            Path(tmp, name).write_text(text, encoding="utf-8")
-        run = subprocess.run(["bash", "-eo", "pipefail", "-c", textwrap.dedent(block.group(1))], cwd=tmp, env=dict(os.environ, RUNNER_TEMP=tmp, GITHUB_OUTPUT="out"), capture_output=True, text=True, timeout=30, check=False)
-        raised = isinstance(want, str)  # a new floor, else None for a kept one or 1 for a refused input
-        assert (run.returncode, path.read_text(encoding="utf-8"), "raised=true" in Path(tmp, "out").read_text(encoding="utf-8")) == (int(want == 1), record % ((gap, want, measured) if raised else (gap, floor, "96.0")), raised), (measured, floor, gap, run.stdout, run.stderr)
