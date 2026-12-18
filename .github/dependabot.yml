@@ -9,7 +9,7 @@
 version: 2
 updates:
   # Every CI Python tool is pinned in a root requirements-*.txt; dev,
-  # build and zizmor carry hashes, test and pip-audit do not. actionlint
+  # build, test and zizmor carry hashes, pip-audit does not. actionlint
   # is a checksum-pinned binary bumped by hand. No runtime entry: the
   # package is stdlib-only on purpose.
   - package-ecosystem: pip

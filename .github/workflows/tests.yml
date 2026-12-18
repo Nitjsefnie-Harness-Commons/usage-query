@@ -6,8 +6,8 @@ name: tests
 # this code. Being verified only on whichever box last ran them by hand is the
 # reason this moved out of the bundle at all.
 #
-# No install step: the utility is stdlib-only on purpose, since the bundle runs
-# its wrapper from hooks on every tool call.
+# The utility is stdlib-only on purpose, since the bundle runs its wrapper from
+# hooks on every tool call; only the test run installs anything (pytest).
 
 on:
   workflow_call:
@@ -44,10 +44,15 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      - name: Install the test requirements
+        run: >-
+          python -m pip install --require-hashes --only-binary=:all:
+          --retries 8 --timeout 60 -r requirements-test.txt
+
       - name: Run every usage-query suite
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python run_tests.py
+        run: python -m pytest -n auto tests/
 
   wheel:
     # Proves the published artifact, not just the checkout: an import that
@@ -108,7 +113,8 @@ jobs:
         run: |
           python -m pip install --require-hashes --only-binary=:all: \
             --retries 8 --timeout 60 -r requirements-build.txt
-          python -m pip install --retries 8 --timeout 60 -r requirements-test.txt
+          python -m pip install --require-hashes --only-binary=:all: \
+            --retries 8 --timeout 60 -r requirements-test.txt
           # `.` too, for the project's own runtime dependencies. Without it a
           # suite that IMPORTS the package cannot import it at all, every
           # suite dies on ModuleNotFoundError, and the job goes on to report
@@ -121,42 +127,26 @@ jobs:
         id: measure
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        # Each suite in its OWN subprocess with --parallel-mode, then
-        # combined — because that is exactly what run_tests.py does, and
-        # measuring a different execution shape than CI actually runs would
-        # report coverage for a program nobody executes. A failing suite
-        # does not fail this job: tests.yml above owns that verdict, and the
-        # gate below is about how much code was reached.
+        # Measured over the same `pytest -n auto` run as the matrix, with
+        # `[tool.coverage.run]` (pyproject.toml) also measuring every Python
+        # process the tests start. A failing test does not fail this job:
+        # `suites` owns that verdict. Nothing collected, a run that did not
+        # finish, or no test passing does: that number describes no program,
+        # and an uninstalled dependency once made this job report 1%.
         run: |
-          shopt -s nullglob
-          suites=(tests/test_*.py)
-          if [ "${#suites[@]}" -eq 0 ]; then
-            echo "no suites found — refusing to report 0% as a pass" >&2
+          status=0
+          python -m coverage run -m pytest -n auto --junitxml="$RUNNER_TEMP/junit.xml" tests/ || status=$?
+          if [ "$status" -gt 1 ]; then
+            echo "pytest ended with status $status, not a pass or a failing test: refusing to report a coverage number" >&2
             exit 1
           fi
-          failed=0
-          for suite in "${suites[@]}"; do
-            echo "::group::$suite"
-            if ! python -m coverage run --parallel-mode --source=usage_query_lib "$suite"; then
-              echo "  (suite did not pass; its coverage still counts)"
-              failed=$(( failed + 1 ))
-            fi
-            echo "::endgroup::"
-          done
-
-          # A FAILING suite is fine here — tests.yml above owns that verdict,
-          # and a test that fails still executed the lines it reached. Every
-          # suite failing is a different thing: it means nothing ran, and the
-          # number below would describe no program at all. That is not a low
-          # coverage result to gate on, it is a broken job, and it has
-          # happened — an uninstalled runtime dependency killed every suite at
-          # import and the job reported 1%.
-          if [ "$failed" -eq "${#suites[@]}" ]; then
-            echo "every one of the ${#suites[@]} suites failed — refusing to" >&2
-            echo "report a coverage number for a program that did not run." >&2
-            exit 1
-          fi
-
+          python - "$RUNNER_TEMP/junit.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).iter("testcase")
+          if not any(all(case.find(tag) is None for tag in ("failure", "error", "skipped")) for case in cases):
+              sys.exit("no test passed: refusing to report a coverage number for a program that did not run")
+          PY
           python -m coverage combine
 
       - name: Coverage summary
