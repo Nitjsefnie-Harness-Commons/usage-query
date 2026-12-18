@@ -337,17 +337,19 @@ def test_codex_usage_url_follows_the_configured_base(tmp):
     assert mod._codex_usage_url() == "https://codex.example.test/api/codex/usage"
 
 
+def test_codex_base_url_prefers_the_prefixed_name_over_the_old_one(tmp):
+    del tmp
+    new, old, default = "USAGE_QUERY_CODEX_CHATGPT_BASE_URL", "CODEX_CHATGPT_BASE_URL", "https://chatgpt.com/backend-api"
+    for env, want in (({}, default), ({old: "https://old.test"}, "https://old.test"), ({new: "https://new.test", old: "https://old.test"}, "https://new.test")):
+        with mock.patch.dict(os.environ, {new: "", old: "", **env}):
+            assert _util.load(USAGE_QUERY, "usage_query_codex_base_url").CODEX_BASE_URL == want, env
+
+
 def test_codex_normalizes_default_and_model_scoped_windows(tmp):
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_codex_normalize")
     got = mod._normalize_codex(_codex_payload())
-    assert got["five_hour"]["pct"] == 20
-    assert got["weekly"]["pct"] == 27
-    assert got["_plan_type"] == "pro"
-    assert got["_reset_credits_available"] == 2
-    assert len(got["_scoped"]) == 1
-    assert got["_scoped"][0]["label"] == "7d:GPT-Codex-Spark"
-    assert got["_scoped"][0]["pct"] == 3
+    assert (got["five_hour"]["pct"], got["weekly"]["pct"], got["_plan_type"], got["_reset_credits_available"], len(got["_scoped"]), got["_scoped"][0]["label"], got["_scoped"][0]["pct"]) == (20, 27, "pro", 2, 1, "7d:GPT-Codex-Spark", 3), got
 
 
 def test_codex_flag_queries_only_codex(tmp):
@@ -444,9 +446,7 @@ def test_codex_keeps_the_detail_of_every_spendable_banked_reset(tmp):
     now = int(time.time())
     payload = _codex_payload(now)
     payload["rateLimitResetCredits"] = {"availableCount": 2, "credits": [
-        {"id": "cred_late", "status": "available", "title": "Full reset", "expiresAt": now + 30 * 86400},
-        {"id": "cred_spent", "status": "redeemed", "title": "Full reset", "expiresAt": now + 86400},
-        {"id": "cred_soon", "status": "available", "title": "Half reset", "expiresAt": now + 2 * 86400 + 300}]}  # Two days plus a margin: the duration is computed against a clock that has moved on since `now`, and a flat 2d would render as 1d23h on any run slow enough to cross a second.
+        {"id": "cred_late", "status": "available", "title": "Full reset", "expiresAt": now + 30 * 86400}, {"id": "cred_spent", "status": "redeemed", "title": "Full reset", "expiresAt": now + 86400}, {"id": "cred_soon", "status": "available", "title": "Half reset", "expiresAt": now + 2 * 86400 + 300}]}  # Two days plus a margin: the duration is computed against a clock that has moved on since `now`, and a flat 2d would render as 1d23h on any run slow enough to cross a second.
     got = mod._normalize_codex(payload)
     assert got["_reset_credits_available"] == 2
     assert [c["id"] for c in got["_reset_credits"]] == ["cred_soon", "cred_late"]

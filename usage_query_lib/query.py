@@ -249,7 +249,7 @@ CODEX_AUTH = os.path.join(CODEX_HOME, "auth.json")
 # Codex's config default (codex-rs/config/defaults.toml chatgpt_base_url). The
 # path under it follows codex-rs backend-client PathStyle: a base carrying
 # /backend-api uses the /wham/... spelling, anything else /api/codex/....
-CODEX_BASE_URL = (os.environ.get("CODEX_CHATGPT_BASE_URL")
+CODEX_BASE_URL = (os.environ.get("USAGE_QUERY_CODEX_CHATGPT_BASE_URL") or os.environ.get("CODEX_CHATGPT_BASE_URL")
                   or "https://chatgpt.com/backend-api")
 # Codex's OAuth refresh grant. The client_id is the PUBLIC codex client that
 # ships in every install (codex-rs login::CLIENT_ID) - not a secret.
