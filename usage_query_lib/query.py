@@ -1885,7 +1885,7 @@ def _codex_rpc_shape(payload):
     return out
 
 
-def _codex_rate_limits(errors=None, full=None):
+def _codex_rate_limits(errors=None, full: dict | Exception | None = None):
     """Codex ChatGPT limits from the backend, with Codex's stored OAuth credentials and no `codex` process, for the
     caller's auth.json read `full` (or its error). A 401 on a token not just refreshed is "stale despite its exp":
     refresh and retry once."""
