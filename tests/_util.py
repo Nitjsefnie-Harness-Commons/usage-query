@@ -1,6 +1,6 @@
-"""Shared helpers for the usage-query suites.
+"""Helpers the tests and tests/conftest.py share: the tool loaded by path, `skip`, the run directory.
 
-Stdlib only and OS-agnostic: these suites run on Linux, macOS and Windows in
+Stdlib only and OS-agnostic: these tests run on Linux, macOS and Windows in
 CI, and a POSIX-only assumption here would be a platform failure reported as a
 test failure.
 """

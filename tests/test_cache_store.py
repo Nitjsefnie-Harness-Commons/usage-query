@@ -64,7 +64,7 @@ def test_the_caches_are_private_files_in_this_users_home(tmp):
     finally:
         os.close(writer)
     assert got == [NOTHING] * 3, got
-    # Earlier versions' temp-dir caches (the runner's temp dir is `tmp`): only this user's own regular files go.
+    # Earlier versions' temp-dir caches (the test's temp dir is `tmp`): only this user's own regular files go.
     own, other, link, pid = (os.path.join(tmp, name) for name in (*mod.LEGACY_CACHES[:3], mod.LEGACY_CACHES[0] + ".123"))
     for path in (own, other, pid):
         Path(path).write_text("{}", encoding="utf-8")
