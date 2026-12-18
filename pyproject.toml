@@ -39,3 +39,10 @@ version = { attr = "usage_query_lib.__version__" }
 testpaths = ["tests"]
 # No tmp_path: xdist would make a pytest-of-<user> basetemp a killed run leaves.
 addopts = "-p no:cacheprovider -p no:tmpdir"
+
+[tool.coverage.run]
+# patch: the Python processes the tests start are measured too; their data
+# files are combined before the report.
+patch = ["subprocess"]
+parallel = true
+source_dirs = ["usage_query_lib"]
