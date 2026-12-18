@@ -1782,10 +1782,8 @@ def _codex_refresh_locked(full, errors):
         resp = http_request.load_json(req, TIMEOUT)
     except urllib.error.HTTPError as e:
         detail = ""
-        try:
+        with suppress(Exception):
             detail = http_request.read(e).decode("utf-8", "replace")[:200]
-        except Exception:
-            pass
         raise RuntimeError(
             f"Codex token refresh failed (HTTP {e.code}). Codex normally "
             "refreshes this token on its own activity — run codex once and "
@@ -2187,16 +2185,18 @@ def _banked_spend_note(name, route):
 def query_codex(errors=None):
     """Normalized Codex quota windows, with fresh-cache and stale fallback.
 
-    A failed live fetch serves the last cached payload however stale, tagged with '_stale_age' (seconds) and
-    '_stale_error' ('<ExceptionType>: <message>', as in `errors`); raises if none. A usage 429 (a refresh's is raised
-    from None) holds off later runs (serve_held). A machine with no Codex credentials raises ProviderNotConfigured
-    before the cache is read, so a removed install's leftover cache never reports."""
+    A failed live fetch serves the last cached payload however stale, tagged
+    with '_stale_age' (seconds) and '_stale_error' (the failure, as
+    '<ExceptionType>: <message>', the form `errors` uses); raises if none.
+    A usage 429 (a refresh's is raised from None) holds off later runs (serve_held).
+    A machine with no Codex credentials raises ProviderNotConfigured before
+    the cache is read, so a removed install's leftover cache never reports."""
     _require_configured("Codex", CODEX_AUTH)
     full = account = None
     try:
         full = _codex_auth()
         account = full["tokens"]["account_id"]
-    except Exception as e:  # the fetch re-raises it
+    except Exception as e:
         full = e if full is None else full
     c, data, stale = cache_store.read(CODEX_CACHE, CODEX_CACHE_TTL, account)
     data, stale_age, stale_error = cache_store.serve_held(c, data, stale)
