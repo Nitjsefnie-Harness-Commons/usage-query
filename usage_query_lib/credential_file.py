@@ -1,4 +1,5 @@
-"""Write credentials."""
+"""A linked file stays a link unless its target's write fails; `temp` is the exact temp path,
+its name reused beside the target, else `prefix` names a random one."""
 import json
 import os
 import tempfile
@@ -6,8 +7,6 @@ from contextlib import suppress
 
 
 def replace_json(path, data, *, temp=None, prefix=None, mode=0o600, indent=None):
-    """A link stays unless its target's write fails.
-    `temp` is the exact path (name reused beside the target), else `prefix` names a random one."""
     if os.path.islink(path):
         target = os.path.realpath(path)
         beside = temp and os.path.join(os.path.dirname(target), os.path.basename(temp))
