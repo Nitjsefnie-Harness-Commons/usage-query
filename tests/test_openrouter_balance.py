@@ -84,7 +84,7 @@ def wait_for_start(helper):
 def alive(pid):
     try:
         os.kill(pid, 0)
-        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"  # a zombie no ancestor reaped is dead
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] not in "ZX"  # a zombie no ancestor reaped is dead, as is one being removed
     except ProcessLookupError:
         return False
     except OSError:  # no /proc here, where os.kill's answer stands; with /proc, the pid was reaped since os.kill
