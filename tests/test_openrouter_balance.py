@@ -217,11 +217,11 @@ def test_a_group_already_gone_at_the_kill_still_ends_the_query_in_its_timeout_or
 
 
 def test_invalid_json_or_balance_is_an_error(tmp):
-    for name, source in (("invalid", "print('not json')\n"), ("missing", "print('{}')\n"), ("wrong", "print('{\"balance\":\"invalid\"}')\n")):
+    for name, source in (("invalid", "print('not json')\n"), ("missing", "print('{}')\n"), ("wrong", "print('{\"balance\":\"invalid\"}')\n"), ("nan", "print('{\"balance\": NaN}')\n"), ("infinity", "print('{\"balance\": -Infinity}')\n"), ("overflow", "print('{\"balance\": 1, \"other\": [1e999]}')\n")):
         (home := Path(tmp) / name).mkdir()
         with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
             mod, _ = setup(str(home), source)
             rc, raw, _ = run(mod, "--json")
         got = json.loads(raw)
-        assert rc == 1 and "openrouter" not in got, raw
+        assert rc == 1 and got["usage"] == {"claude": {}} and "openrouter" not in got, raw
         assert set(got["errors"]) == {"openrouter"}
