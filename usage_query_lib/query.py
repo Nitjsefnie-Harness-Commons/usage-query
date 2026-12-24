@@ -352,6 +352,14 @@ def _finite_float(value):
     return number
 
 
+def _finite_or_none(value):
+    try:
+        json.dumps(value, allow_nan=False)
+    except ValueError:
+        return None
+    return value
+
+
 def _usage_window(utilization, reset, seconds):
     pct = _finite_float(utilization)
     at, dur = _reset_info(reset)
@@ -972,8 +980,7 @@ def query_openrouter():
     credit_info = json.loads(done.stdout)
     if not isinstance(credit_info, dict) or not isinstance(credit_info.get("balance"), (int, float)):
         raise ValueError("OpenRouter helper returned no numeric balance")
-    json.dumps(credit_info, allow_nan=False)  # ValueError here, not from main's writer, keeps the other readings
-    return credit_info
+    return {key: _finite_or_none(value) for key, value in credit_info.items()}
 
 
 def _kimi_client_id():
@@ -2014,14 +2021,6 @@ def _normalize_codex(data):
     return out
 
 
-def _finite_estimate(estimate):
-    try:
-        json.dumps(estimate, allow_nan=False)
-    except ValueError:
-        return None
-    return estimate
-
-
 def _codex_credits(data):
     """The account's credit balance, or None when the payload carries none.
 
@@ -2046,8 +2045,8 @@ def _codex_credits(data):
         "overage_limit_reached": overage,
         "spend_control_reached": spend_reached,
         "balance": balance,
-        "approx_local_messages": _finite_estimate(block.get("approxLocalMessages")),
-        "approx_cloud_messages": _finite_estimate(block.get("approxCloudMessages")),
+        "approx_local_messages": _finite_or_none(block.get("approxLocalMessages")),
+        "approx_cloud_messages": _finite_or_none(block.get("approxCloudMessages")),
         "usable": (has or unlimited) and not overage and not spend_reached,
     }
 
@@ -2391,7 +2390,8 @@ def main(argv=None):
         if rows:
             print(_render_table(rows, provider_notes))
         if openrouter is not None:
-            print(f"OpenRouter balance ${openrouter['balance']:.2f}")
+            balance = openrouter["balance"]
+            print("OpenRouter balance " + ("unavailable" if balance is None else f"${balance:.2f}"))
 
     return 1 if errors else 0
 
