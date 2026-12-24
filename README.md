@@ -191,8 +191,9 @@ fingerprint of the refresh token it replaces; the write's temp file is
 symbolic link, beside the file it resolves to. When a newer live pair sends
 the rotated pair to the account's stash instead, it is first recorded again
 beside the stash, against the refresh token the stash holds, and the first
-record is removed; if that second record cannot be written, the first one and
-its temp file stay beside the live file. The record is removed once the pair is
+record is removed; if that second record cannot be written, the first one stays
+beside the live file, as does its temp file unless the stash is a symbolic link,
+when the temp file is beside the link's target. The record is removed once the pair is
 written or `write_skipped_newer` is logged, and kept when the write fails. The
 next refresh of any file, under the same locks and before any token request,
 looks beside the live file and in `accounts/` and adopts a record whose
@@ -390,8 +391,8 @@ serving)` instead of `OVER PACE` (or `SPENT` when the credits cannot be used), a
 footer line names the balance and the backend's approximate message counts, and
 JSON carries `usage.codex.credits` with `balance`, `has_credits`, `unlimited`,
 `overage_limit_reached`, `spend_control_reached`, the approximate message
-ranges and `usable`. An account whose payload has no `credits` block prints
-exactly as before.
+ranges (`null` for a range the backend gives as non-finite) and `usable`. An
+account whose payload has no `credits` block prints exactly as before.
 
 The importable implementation is `usage_query_lib.query`. It uses only the
 Python standard library and reads the provider credential files used by the
