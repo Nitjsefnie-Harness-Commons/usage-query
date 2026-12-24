@@ -972,14 +972,15 @@ def query_openrouter():
     credit_info = json.loads(done.stdout)
     if not isinstance(credit_info, dict) or not isinstance(credit_info.get("balance"), (int, float)):
         raise ValueError("OpenRouter helper returned no numeric balance")
+    json.dumps(credit_info, allow_nan=False)  # ValueError here, not from main's writer, keeps the other readings
     return credit_info
 
 
 def _kimi_client_id():
-    """The kimi-cli OAuth client_id, read live from the installed kimi_cli source
-    (located via the `kimi` launcher's shebang -> venv, then the pipx default
-    path) so it tracks upstream; falls back to KIMI_OAUTH_CLIENT_ID_FALLBACK if
-    the source can't be found/parsed. It is a public client id, not a secret."""
+    """The kimi-cli OAuth client_id, read live from the installed kimi_cli source (located via the
+    `kimi` launcher's shebang -> venv, then the pipx default path) so it tracks upstream; falls back
+    to KIMI_OAUTH_CLIENT_ID_FALLBACK if the source can't be found/parsed. It is a public client id,
+    not a secret."""
     cands = []
     exe = shutil.which("kimi")
     if exe:
@@ -1008,12 +1009,11 @@ def _kimi_client_id():
 
 
 def _persist_kimi_cred(cred, resp, errors):
-    """Atomically write a refreshed Kimi token set back to the credential file,
-    mode 0600. The refresh_token is single-use, so the one in `resp` must be
-    persisted or the next refresh — ours or kimi's — fails with invalid_grant.
-    Written onto the file as re-read just before, and only while it still holds
-    the refresh token `cred` sent: a `kimi login` meanwhile is kept and the
-    skip lands in `errors`. Returns the fresh access token."""
+    """Atomically write a refreshed Kimi token set back to the credential file, mode 0600. The
+    refresh_token is single-use, so the one in `resp` must be persisted or the next refresh — ours or
+    kimi's — fails with invalid_grant. Written onto the file as re-read just before, and only while
+    it still holds the refresh token `cred` sent: a `kimi login` meanwhile is kept and the skip
+    lands in `errors`. Returns the fresh access token."""
     rotated = {k: resp[k] for k in ("access_token", "refresh_token", "expires_in", "scope", "token_type")
                if resp.get(k) is not None}
     if resp.get("expires_in") is not None:
@@ -1028,10 +1028,9 @@ def _persist_kimi_cred(cred, resp, errors):
 
 
 def _kimi_access_token(errors=None):
-    """A usable Kimi access token. Uses the stored access token if it is still
-    valid (no network); otherwise refreshes from the refresh_token AND persists
-    the rotated tokens back to the credential file (single-use grant — see module
-    docstring), then returns the fresh access token."""
+    """A usable Kimi access token. Uses the stored access token if it is still valid (no network);
+    otherwise refreshes from the refresh_token AND persists the rotated tokens back to the credential
+    file (single-use grant — see module docstring), then returns the fresh access token."""
     def read():
         with open(KIMI_CRED, encoding="utf-8") as f:
             cred = json.load(f)
@@ -1809,11 +1808,10 @@ def _codex_snapshot(limit_id, limit_name, rate_limit, plan_type):
 def _codex_rpc_shape(payload):
     """The backend's usage payload in account/rateLimits/read's response shape.
 
-    Mirrors codex-rs backend-client rate_limit_snapshots_from_payload: one
-    snapshot under limit_id "codex" built from `rate_limit`, then one per
-    `additional_rate_limits` entry keyed by its metered_feature and labelled with
-    its limit_name. Keeping the RPC shape is what lets the cache file, the
-    normalizer and every downstream consumer stay exactly as they were.
+    Mirrors codex-rs backend-client rate_limit_snapshots_from_payload: one snapshot under limit_id
+    "codex" built from `rate_limit`, then one per `additional_rate_limits` entry keyed by its
+    metered_feature and labelled with its limit_name. Keeping the RPC shape is what lets the cache
+    file, the normalizer and every downstream consumer stay exactly as they were.
     """
     plan = payload.get("plan_type")
     default = _codex_snapshot("codex", None, payload.get("rate_limit"), plan)
@@ -1877,14 +1875,12 @@ def _codex_rate_limits(errors=None, full: dict | Exception | None = None):
 def _codex_attach_reset_credit_detail(shape, headers):
     """Name the banked resets the usage payload only counted.
 
-    The count and the detail come from two different endpoints, exactly as
-    codex-rs splits get_rate_limits_for_usage from
-    list_rate_limit_reset_credits, so a note built from the usage payload alone
-    could not say WHICH credit it is telling you to spend or when it dies. The
-    second request is made only when the count says there is something to name,
-    and a failure to reach it costs the name, not the account: the windows are
-    why anyone ran this. The wire's snake_case is translated here, so the cache
-    and the normalizer see one spelling whichever route filled them.
+    The count and the detail come from two different endpoints, exactly as codex-rs splits
+    get_rate_limits_for_usage from list_rate_limit_reset_credits, so a note built from the usage
+    payload alone could not say WHICH credit it is telling you to spend or when it dies. The second
+    request is made only when the count says there is something to name, and a failure to reach it
+    costs the name, not the account: the windows are why anyone ran this. The wire's snake_case is
+    translated here, so the cache and the normalizer see one spelling whichever route filled them.
     """
     summary = shape.get("rateLimitResetCredits")
     if not isinstance(summary, dict):
@@ -1909,10 +1905,9 @@ def _codex_attach_reset_credit_detail(shape, headers):
 def _codex_reset_iso(value):
     """A backend timestamp -> the ISO form used by shared reset helpers.
 
-    Windows carry epoch seconds; a reset credit's expiry is an ISO string on
-    the wire (backend-client types spell RateLimitResetCreditDetails.expires_at
-    a String where a window's reset_at is a number), so both arrive here and an
-    ISO value is passed through rather than fed to fromtimestamp.
+    Windows carry epoch seconds; a reset credit's expiry is an ISO string on the wire (backend-client
+    types spell RateLimitResetCreditDetails.expires_at a String where a window's reset_at is a
+    number), so both arrive here and an ISO value is passed through rather than fed to fromtimestamp.
     """
     if value is None:
         return None
@@ -1945,10 +1940,9 @@ def _codex_window(block):
 def _normalize_codex(data):
     """Normalize every Codex bucket without duplicating the legacy view.
 
-    The backward-compatible `rateLimits` block is also present in
-    `rateLimitsByLimitId` on current Codex. The default 5h/7d windows retain the
-    shared keys consumed by existing status integrations; other durations and
-    named/model buckets are emitted as scoped rows instead of being discarded.
+    The backward-compatible `rateLimits` block is also present in `rateLimitsByLimitId` on current
+    Codex. The default 5h/7d windows retain the shared keys consumed by existing status integrations;
+    other durations and named/model buckets are emitted as scoped rows instead of being discarded.
     """
     single = data.get("rateLimits") or {}
     default_id = single.get("limitId") or "codex"
@@ -2013,13 +2007,20 @@ def _normalize_codex(data):
     return out
 
 
+def _finite_estimate(estimate):
+    try:
+        json.dumps(estimate, allow_nan=False)
+    except ValueError:
+        return None
+    return estimate
+
+
 def _codex_credits(data):
     """The account's credit balance, or None when the payload carries none.
 
-    A spent plan window is not an exhausted lane: the backend keeps serving
-    from the credit balance until the balance, the overage limit or the spend
-    control runs out. `usable` is that conjunction, so a reader can tell a
-    window at 100% that still answers from one that does not."""
+    A spent plan window is not an exhausted lane: the backend keeps serving from the credit balance
+    until the balance, the overage limit or the spend control runs out. `usable` is that
+    conjunction, so a reader can tell a window at 100% that still answers from one that does not."""
     block = data.get("credits")
     if not isinstance(block, dict):
         return None
@@ -2037,8 +2038,8 @@ def _codex_credits(data):
         "overage_limit_reached": overage,
         "spend_control_reached": spend_reached,
         "balance": balance,
-        "approx_local_messages": block.get("approxLocalMessages"),
-        "approx_cloud_messages": block.get("approxCloudMessages"),
+        "approx_local_messages": _finite_estimate(block.get("approxLocalMessages")),
+        "approx_cloud_messages": _finite_estimate(block.get("approxCloudMessages")),
         "usable": (has or unlimited) and not overage and not spend_reached,
     }
 
@@ -2078,13 +2079,12 @@ def _codex_credits_note(info):
 def _codex_reset_credits(block):
     """Detail rows for the banked resets a human can spend by hand.
 
-    A banked reset is redeemed deliberately -- it is not applied for you -- so
-    the row has to name WHICH credit and how long it lasts. Only `available`
-    credits are offered (a redeemed one cannot be spent again) and they are
-    ordered by expiry, most perishable first, because that is the one worth
-    acting on. `expiresAt` is epoch seconds, the same clock as `resetsAt`; a
-    credit without one does not expire. The app-server omits the per-credit
-    detail on its periodic refresh, so an empty list is a normal answer.
+    A banked reset is redeemed deliberately -- it is not applied for you -- so the row has to name
+    WHICH credit and how long it lasts. Only `available` credits are offered (a redeemed one cannot
+    be spent again) and they are ordered by expiry, most perishable first, because that is the one
+    worth acting on. `expiresAt` is epoch seconds, the same clock as `resetsAt`; a credit without
+    one does not expire. The app-server omits the per-credit detail on its periodic refresh, so an
+    empty list is a normal answer.
     """
     rows = []
     for credit in block.get("credits") or []:
