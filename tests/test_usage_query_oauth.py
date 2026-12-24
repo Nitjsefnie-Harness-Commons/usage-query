@@ -42,16 +42,18 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
         return _FakeResponse({"access_token": "access-token-new", "refresh_token": "refresh-token-new", "expires_in": 900, "token_type": "Bearer"})
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_kimi_client_id", return_value="public-client"):
         assert mod._kimi_access_token() == "access-token-new"
-    assert sent["url"] == mod.KIMI_OAUTH_TOKEN_URL
-    assert sent["body"] == {"client_id": "public-client", "grant_type": "refresh_token", "refresh_token": "refresh-token-old"}
+    assert (sent["url"], sent["body"]) == (mod.KIMI_OAUTH_TOKEN_URL, {"client_id": "public-client", "grant_type": "refresh_token", "refresh_token": "refresh-token-old"}), sent
     stored = json.loads(Path(cred).read_text(encoding="utf-8"))
     assert stored["access_token"] == "access-token-new"
     assert stored["refresh_token"] == "refresh-token-new", "the consumed refresh_token was left on disk"
     assert stored["expires_at"] > time.time() + 800 and stored["keep_me"] == "untouched"
     assert stored["added_meanwhile"] == "kept", "a field the client wrote during the refresh was dropped"
-    if os.name != "nt":
-        assert stat.S_IMODE(os.stat(cred).st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(os.stat(cred).st_mode) == 0o600
     assert sorted(os.listdir(tmp)) == ["kimi-code.json", "kimi-code.json.usage-query.oslock"], "temp file left beside the credential"
+    before = Path(cred).read_bytes()
+    with mock.patch(_util.URLOPEN) as request:
+        assert mod._kimi_access_token() == "access-token-new"
+    assert not request.called and Path(cred).read_bytes() == before, "a valid stored token was refreshed or rewritten"
 
 
 def test_kimi_client_id_is_read_from_the_installed_cli(tmp):
@@ -169,8 +171,7 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
     stored = json.loads(Path(auth).read_text(encoding="utf-8"))
     assert stored["tokens"] == {"id_token": "id-token-new", "access_token": "access-token-new", "refresh_token": "refresh-token-new", "account_id": "account-123"}, "the rotated set (its refresh_token included) did not land on disk"
     assert (stored["auth_mode"], stored["keep_me"], stored["added_meanwhile"], stored["last_refresh"] > "2026-01-01T00:00:00.000000Z", stored["last_refresh"].endswith("Z")) == ("chatgpt", "untouched", "kept", True, True), stored
-    if os.name != "nt":
-        assert stat.S_IMODE(os.stat(auth).st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(os.stat(auth).st_mode) == 0o600
     assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"], "temp file left beside the credential"
 
 
@@ -265,8 +266,7 @@ def test_codex_failed_refresh_reports_and_leaves_the_credential_alone(tmp):
             else:
                 raise AssertionError("a dead refresh token produced a result")
         fetch.assert_not_called()
-    with open(auth, encoding="utf-8") as f:
-        assert json.load(f) == original, "a failed refresh rewrote auth.json"
+    assert json.loads(Path(auth).read_text(encoding="utf-8")) == original, "a failed refresh rewrote auth.json"
     assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"]
 
 
