@@ -187,7 +187,8 @@ As soon as the token endpoint answers with a rotated pair, before any lock wait
 or write, the pair is recorded beside the file it is for, in
 `.credentials.<id>.rotation` (mode `0600`), with that file's path and the
 fingerprint of the refresh token it replaces; the write's temp file is
-`.credentials.<id>.tmp`, always beside its record. When a newer live pair sends
+`.credentials.<id>.tmp`, beside its record or, for a credential file that is a
+symbolic link, beside the file it resolves to. When a newer live pair sends
 the rotated pair to the account's stash instead, it is first recorded again
 beside the stash, against the refresh token the stash holds, and the first
 record is removed; if that second record cannot be written, the first one and
@@ -392,7 +393,10 @@ exactly as before.
 The importable implementation is `usage_query_lib.query`. It uses only the
 Python standard library and reads the provider credential files used by the
 official clients. Stale Claude, Kimi **and Codex** OAuth tokens are refreshed
-and their rotated credentials are atomically written back. A Kimi or Codex
+and their rotated credentials are atomically written back: a credential file
+that is a symbolic link stays one, the file it resolves to being replaced, and
+only if that write fails is the link itself replaced by a regular file, so the
+rotated pair is kept. A Kimi or Codex
 refresh holds an OS lock on `kimi-code.json.usage-query.oslock` or
 `auth.json.usage-query.oslock` beside the credential file across re-reading it,
 the token request and the write, waiting up to 30 seconds; a run that waited
