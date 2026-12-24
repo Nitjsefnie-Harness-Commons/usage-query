@@ -187,11 +187,13 @@ As soon as the token endpoint answers with a rotated pair, before any lock wait
 or write, the pair is recorded beside the file it is for, in
 `.credentials.<id>.rotation` (mode `0600`), with that file's path and the
 fingerprint of the refresh token it replaces; the write's temp file is
-`.credentials.<id>.tmp`, always beside its record. When a newer live pair sends
+`.credentials.<id>.tmp`, beside its record or, for a credential file that is a
+symbolic link, beside the file it resolves to. When a newer live pair sends
 the rotated pair to the account's stash instead, it is first recorded again
 beside the stash, against the refresh token the stash holds, and the first
-record is removed; if that second record cannot be written, the first one and
-its temp file stay beside the live file. The record is removed once the pair is
+record is removed; if that second record cannot be written, the first one stays
+beside the live file, as does its temp file unless the stash is a symbolic link,
+when the temp file is beside the link's target. The record is removed once the pair is
 written or `write_skipped_newer` is logged, and kept when the write fails. The
 next refresh of any file, under the same locks and before any token request,
 looks beside the live file and in `accounts/` and adopts a record whose
@@ -200,7 +202,8 @@ stash that held no refresh token is adopted only by that stash), so a swap in
 between moves the pair with its account: it records the pair beside that file,
 writes it the same way, then uses its access token while fresh and otherwise
 sends its refresh token. A record whose fingerprint neither the live file nor
-any stash still holds, or that cannot be parsed, is removed with its temp file.
+any stash still holds, or that cannot be parsed, is removed with the temp file
+beside it; a temp file left beside a linked credential file's target is not.
 A run killed or failing after the grant, waiting for the storage write lock or
 between writing a temp file and replacing a credential file, so loses no
 rotated pair whose records could be written.
@@ -298,8 +301,10 @@ list cached and shows no marker.
 When `~/.agent-bundle/scripts/openrouter_key.py` exists, every provider selection
 also runs it as `credits --json` with a timeout. Its returned object appears
 under the top-level `openrouter` key, for example
-`{"total_credits": 170.0, "total_usage": 166.6, "balance": 3.36}`; text output
-adds `OpenRouter balance $3.36`. An absent helper adds nothing. A failed helper
+`{"total_credits": 170.0, "total_usage": 166.6, "balance": 3.36}`, with a
+non-finite value in the helper's reply reported as `null`; text output
+adds `OpenRouter balance $3.36`, or `OpenRouter balance unavailable` for a `null`
+balance. An absent helper adds nothing. A failed helper
 adds one `errors.openrouter` entry and no balance. Account or helper errors
 make the command exit nonzero; `--quiet` suppresses their text error lines.
 On POSIX, a terminating signal sent to usage-query while the helper runs also
@@ -386,13 +391,16 @@ serving)` instead of `OVER PACE` (or `SPENT` when the credits cannot be used), a
 footer line names the balance and the backend's approximate message counts, and
 JSON carries `usage.codex.credits` with `balance`, `has_credits`, `unlimited`,
 `overage_limit_reached`, `spend_control_reached`, the approximate message
-ranges and `usable`. An account whose payload has no `credits` block prints
-exactly as before.
+ranges (`null` for a range the backend gives as non-finite) and `usable`. An
+account whose payload has no `credits` block prints exactly as before.
 
 The importable implementation is `usage_query_lib.query`. It uses only the
 Python standard library and reads the provider credential files used by the
 official clients. Stale Claude, Kimi **and Codex** OAuth tokens are refreshed
-and their rotated credentials are atomically written back. A Kimi or Codex
+and their rotated credentials are atomically written back: a credential file
+that is a symbolic link stays one, the file it resolves to being replaced, and
+only if that write fails is the link itself replaced by a regular file, so the
+rotated pair is kept. A Kimi or Codex
 refresh holds an OS lock on `kimi-code.json.usage-query.oslock` or
 `auth.json.usage-query.oslock` beside the credential file across re-reading it,
 the token request and the write, waiting up to 30 seconds; a run that waited

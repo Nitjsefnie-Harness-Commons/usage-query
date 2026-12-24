@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -46,13 +47,18 @@ def test_absent_script_is_silent_and_never_spawned(tmp):
 
 
 def test_present_script_reports_exact_object_and_text_balance(tmp):
-    mod, _ = setup(tmp, "import json, sys\n" "assert sys.argv[1:] == ['credits', '--json']\n" f"print(json.dumps({BALANCE!r}))\n")
+    mod, helper = setup(tmp, "import json, sys\n" "assert sys.argv[1:] == ['credits', '--json']\n" f"print(json.dumps({BALANCE!r}))\n")
     with ThreadPoolExecutor(1) as pool:  # off the main thread, where no signal can be trapped
         rc, raw, err = pool.submit(run, mod, "--json").result()
     got = json.loads(raw)
     assert rc == 0 and err == "" and got.get("openrouter") == BALANCE and set(got["usage"]) == {"claude"}, (rc, raw, err)
     assert run(mod) == (0, "OpenRouter balance $3.36\n", "")
     assert Path(mod.helper_process.__file__).samefile(_util.script("helper_process.py")), "not this checkout's helper_process"
+    for reply, expected, shown in (('{"balance": NaN}', {"balance": None}, "unavailable"), ('{"balance": -Infinity}', {"balance": None}, "unavailable"), ('{"balance": 1, "other": [1e999]}', {"balance": 1, "other": None}, "$1.00")):
+        helper.write_text(f"print('{reply}')\n", encoding="utf-8")
+        rc, raw, _ = run(mod, "--json")
+        assert (rc, json.loads(raw)) == (0, {"usage": {"claude": {}}, "errors": {}, "unconfigured": {}, "openrouter": expected}), raw
+        assert run(mod) == (0, f"OpenRouter balance {shown}\n", ""), reply
 
 
 def test_present_failing_script_records_one_error(tmp):
@@ -78,7 +84,7 @@ def wait_for_start(helper):
 def alive(pid):
     try:
         os.kill(pid, 0)
-        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"  # a zombie no ancestor reaped is dead
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] not in "ZX"  # a zombie no ancestor reaped is dead, as is one being removed
     except ProcessLookupError:
         return False
     except OSError:  # no /proc here, where os.kill's answer stands; with /proc, the pid was reaped since os.kill
@@ -216,6 +222,15 @@ def test_a_group_already_gone_at_the_kill_still_ends_the_query_in_its_timeout_or
     assert len(killed) == 4, killed
 
 
+def test_a_handler_installed_from_c_survives_the_helper(tmp):
+    if os.name != "posix":
+        _util.skip("faulthandler.register is POSIX-only")
+    setup(tmp, "print('{\"balance\": 1}')\n")
+    code = "import faulthandler, os, signal\nfrom usage_query_lib import query\nsigs, log = (signal.SIGUSR1, signal.SIGINT), open('dumps', 'w')\nsignal.signal(sigs[0], signal.SIG_DFL), signal.signal(sigs[1], signal.default_int_handler)\n[faulthandler.register(sig, file=log) for sig in sigs]\nassert query.query_openrouter() == {'balance': 1}\n[os.kill(os.getpid(), sig) for sig in sigs]\n"  # both signals set, not inherited ignored, so the helper run traps them
+    done = subprocess.run([sys.executable, "-c", code], cwd=tmp, env=dict(os.environ, PYTHONPATH=str(_util._PROJECT_ROOT)), capture_output=True, text=True, check=False, timeout=60)
+    assert done.returncode == 0 and (Path(tmp) / "dumps").read_text().count("most recent call first") == 2, done
+
+
 def test_invalid_json_or_balance_is_an_error(tmp):
     for name, source in (("invalid", "print('not json')\n"), ("missing", "print('{}')\n"), ("wrong", "print('{\"balance\":\"invalid\"}')\n")):
         (home := Path(tmp) / name).mkdir()
@@ -223,5 +238,5 @@ def test_invalid_json_or_balance_is_an_error(tmp):
             mod, _ = setup(str(home), source)
             rc, raw, _ = run(mod, "--json")
         got = json.loads(raw)
-        assert rc == 1 and "openrouter" not in got, raw
+        assert rc == 1 and got["usage"] == {"claude": {}} and "openrouter" not in got, raw
         assert set(got["errors"]) == {"openrouter"}

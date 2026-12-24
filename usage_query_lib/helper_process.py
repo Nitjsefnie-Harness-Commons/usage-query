@@ -1,4 +1,5 @@
 """Run a helper whose process group a timeout or a terminating signal kills"""
+import ctypes
 import os
 import signal
 import subprocess
@@ -18,6 +19,10 @@ def _stop(signum: int) -> NoReturn:
     sys.exit(128 + signum)
 
 
+def _sigaction(sig: int, new, old) -> None:
+    ctypes.CDLL(None).sigaction(sig, new, old)
+
+
 def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
     posix, pending, armed = os.name == "posix", [], False
 
@@ -30,7 +35,9 @@ def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
     try:
         for sig in traps:
             if signal.getsignal(sig) == (signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL):
-                saved[sig] = signal.signal(sig, trap)
+                action = ctypes.create_string_buffer(1024)  # struct sigaction: getsignal misses a C handler
+                _sigaction(sig, None, action)
+                saved[sig] = signal.signal(sig, trap), action
         with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               text=True, start_new_session=posix) as proc:
             try:
@@ -51,8 +58,9 @@ def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
                 raise
     finally:
         armed = False
-        for sig, handler in saved.items():
+        for sig, (handler, action) in saved.items():
             signal.signal(sig, handler)
+            _sigaction(sig, action, None)
         if pending:
             _stop(pending[0])
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)

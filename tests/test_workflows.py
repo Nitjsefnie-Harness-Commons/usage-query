@@ -18,6 +18,11 @@ def step_value(step, key):  # a step's `key: value`, unquoted; shortcut: one-lin
     return (match[1].strip("'\"") if (match := re.search(rf"^\s*{key}: *(\S.*?)\s*(?:\s#.*)?$", step, re.M)) else "")
 
 
+def jobs_of(text):
+    parts = re.split(r"^  ([\w-]+):\s*$", text.split("\njobs:\n", 1)[1], flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
 def test_codeql_analyses_the_python_code_and_the_workflow_files(tmp):
     text = (WORKFLOWS / "codeql.yml").read_text(encoding="utf-8")
     matrix = re.sub(r"#.*", "", "".join(re.findall(r"^\s*matrix:(.*?)^\s*steps:", text, re.M | re.S)))  # `include:` mappings or a language list, block or flow style
@@ -31,15 +36,18 @@ def test_codeql_analyses_the_python_code_and_the_workflow_files(tmp):
 
 def test_every_job_that_runs_steps_sets_a_timeout_under_the_360_minute_default(tmp):
     for path in sorted(WORKFLOWS.glob("*.yml")):  # a job calling a reusable workflow (`uses:`) cannot set one
-        jobs = re.split(r"^  ([\w-]+):\s*$", path.read_text(encoding="utf-8").split("\njobs:\n", 1)[1], flags=re.M)
-        missing = [name for name, body in zip(jobs[1::2], jobs[2::2]) if not re.search(r"^    (uses:|timeout-minutes: *([1-9]|[1-9]\d|[12]\d\d|3[0-5]\d) *$)", body, re.M)]
-        assert jobs[1:] and not missing, (path.name, missing)
+        jobs = jobs_of(path.read_text(encoding="utf-8"))
+        missing = [name for name, body in jobs.items() if not re.search(r"^    (uses:|timeout-minutes: *([1-9]|[1-9]\d|[12]\d\d|3[0-5]\d) *$)", body, re.M)]
+        assert jobs and not missing, (path.name, missing)
 
 
-def test_ci_jobs_call_distinct_workflows(tmp):
-    jobs = re.split(r"^  ([\w-]+):\s*$", CI_GATE.split("\njobs:\n", 1)[1], flags=re.M)
-    calls = {name: match.group(1).strip("'\"") for name, body in zip(jobs[1::2], jobs[2::2]) if (match := re.search(r"^    uses: +(\S+)", body, re.M))}
+def test_ci_jobs_call_distinct_workflows_and_a_blocking_scheduled_secret_scan(tmp):
+    calls = {name: match.group(1).strip("'\"") for name, body in jobs_of(CI_GATE).items() if (match := re.search(r"^    uses: +(\S+)", body, re.M))}
     assert "secrets" in calls and len(calls) == len(set(calls.values())), calls
+    called = (WORKFLOWS / Path(calls["secrets"]).name).read_text(encoding="utf-8")
+    scans = [("".join(re.findall(r"^    \S.*\n", job, re.M)), step) for job in jobs_of(called).values() for step in re.split(r"^\s*- (?=\w)", job, flags=re.M)[1:] if step_value(step, "uses").startswith("Nitjsefnie-Actions/secret-scan@")]
+    assert any(all(not step_value(keys, "if") and step_value(keys, "continue-on-error") in ("", "false") for keys in pair) for pair in scans), (calls["secrets"], scans)
+    assert re.search(r"^  schedule:", called, re.M), calls["secrets"]
 
 
 def test_aggregate_requires_the_secret_scan(tmp):

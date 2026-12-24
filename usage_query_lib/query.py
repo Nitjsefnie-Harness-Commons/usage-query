@@ -142,9 +142,9 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta, timezone
-from . import cache_store, claude_probe, claude_rotation, claude_state, helper_process, http_request, locks, terminal_text, zai_schedule
+from . import cache_store, claude_probe, claude_rotation, claude_state, credential_file, helper_process, http_request, locks, terminal_text, zai_schedule
 
-__version__ = "1.12.1"
+__version__ = "1.12.2"
 
 CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_CRED = os.path.expanduser("~/.claude/.credentials.json")
@@ -350,6 +350,14 @@ def _finite_float(value):
     if not math.isfinite(number):
         raise ValueError("expected a finite number")
     return number
+
+
+def _finite_or_none(value):
+    try:
+        json.dumps(value, allow_nan=False)
+    except ValueError:
+        return None
+    return value
 
 
 def _usage_window(utilization, reset, seconds):
@@ -609,17 +617,7 @@ def _write_live_claude_cred(full, sent, pending):
 
 
 def _replace_claude_cred(full, cred_path, pending):
-    tmp = claude_rotation.temp_for(pending)
-    try:
-        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-            json.dump(full, f)
-        with suppress(OSError):
-            os.chmod(tmp, 0o600)
-        os.replace(tmp, cred_path)
-    finally:
-        if os.path.exists(tmp):
-            with suppress(OSError):
-                os.remove(tmp)
+    credential_file.replace_json(cred_path, full, temp=claude_rotation.temp_for(pending))
 
 
 def _persist_claude_cred(full, resp, cred_path, account_name, sent, errors):
@@ -982,7 +980,7 @@ def query_openrouter():
     credit_info = json.loads(done.stdout)
     if not isinstance(credit_info, dict) or not isinstance(credit_info.get("balance"), (int, float)):
         raise ValueError("OpenRouter helper returned no numeric balance")
-    return credit_info
+    return {key: _finite_or_none(value) for key, value in credit_info.items()}
 
 
 def _kimi_client_id():
@@ -1019,14 +1017,11 @@ def _kimi_client_id():
 
 def _persist_kimi_cred(cred, resp, errors):
     """Atomically write a refreshed Kimi token set back to the credential file,
-    preserving 0600 perms. The refresh_token is single-use / rotated, so the
-    refresh `resp` carries a NEW refresh_token (and access_token) that REPLACES
-    the consumed one; persisting it is mandatory or the next refresh — ours or
-    kimi's — fails with invalid_grant. Written via temp file + os.replace so a
-    concurrent reader never sees a torn file, onto the file as re-read just
-    before, and only while it still holds the refresh token `cred` sent: a
-    `kimi login` meanwhile is kept and the skip lands in `errors`. Returns the
-    fresh access token."""
+    mode 0600. The refresh_token is single-use, so the one in `resp` must be
+    persisted or the next refresh — ours or kimi's — fails with invalid_grant.
+    Written onto the file as re-read just before, and only while it still holds
+    the refresh token `cred` sent: a `kimi login` meanwhile is kept and the
+    skip lands in `errors`. Returns the fresh access token."""
     rotated = {k: resp[k] for k in ("access_token", "refresh_token", "expires_in", "scope", "token_type")
                if resp.get(k) is not None}
     if resp.get("expires_in") is not None:
@@ -1036,18 +1031,7 @@ def _persist_kimi_cred(cred, resp, errors):
         _report_unsaved(errors, "kimi", KIMI_CRED)
         return {**cred, **rotated}["access_token"]
     updated = {**current, **rotated}
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(KIMI_CRED),
-                               prefix=".kimi-code.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(updated, f)
-        with suppress(OSError):
-            os.chmod(tmp, 0o600)
-        os.replace(tmp, KIMI_CRED)
-    finally:
-        if os.path.exists(tmp):
-            with suppress(OSError):
-                os.remove(tmp)
+    credential_file.replace_json(KIMI_CRED, updated, prefix=".kimi-code.")
     return updated["access_token"]
 
 
@@ -1711,9 +1695,7 @@ def _persist_codex_cred(full, resp, errors):
     """Atomically write a refreshed Codex token set back into auth.json,
     preserving every other field and the file's own permissions. OpenAI rotates
     the refresh_token, so the rotated one MUST land on disk or codex's next
-    refresh — ours or its own — fails; codex reads this file as its source of
-    truth, and it stamps last_refresh alongside the tokens, so we do too.
-    tempfile + os.replace, so a concurrent codex never reads a torn file. The
+    refresh fails; codex stamps last_refresh with the tokens, so we do too. The
     write starts from auth.json re-read just before it and happens only while
     that still holds the refresh token `full` sent: a `codex login` meanwhile
     is kept and the skip lands in `errors`."""
@@ -1731,18 +1713,7 @@ def _persist_codex_cred(full, resp, errors):
         mode = stat.S_IMODE(os.stat(CODEX_AUTH).st_mode)
     except OSError:
         mode = 0o600
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(CODEX_AUTH) or ".",
-                               prefix=".auth.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(full, f, indent=2)
-        with suppress(OSError):
-            os.chmod(tmp, mode)
-        os.replace(tmp, CODEX_AUTH)
-    finally:
-        if os.path.exists(tmp):
-            with suppress(OSError):
-                os.remove(tmp)
+    credential_file.replace_json(CODEX_AUTH, full, prefix=".auth.", mode=mode, indent=2)
     return tokens.get("access_token") or ""
 
 
@@ -2074,8 +2045,8 @@ def _codex_credits(data):
         "overage_limit_reached": overage,
         "spend_control_reached": spend_reached,
         "balance": balance,
-        "approx_local_messages": block.get("approxLocalMessages"),
-        "approx_cloud_messages": block.get("approxCloudMessages"),
+        "approx_local_messages": _finite_or_none(block.get("approxLocalMessages")),
+        "approx_cloud_messages": _finite_or_none(block.get("approxCloudMessages")),
         "usable": (has or unlimited) and not overage and not spend_reached,
     }
 
@@ -2419,7 +2390,8 @@ def main(argv=None):
         if rows:
             print(_render_table(rows, provider_notes))
         if openrouter is not None:
-            print(f"OpenRouter balance ${openrouter['balance']:.2f}")
+            balance = openrouter["balance"]
+            print("OpenRouter balance " + ("unavailable" if balance is None else f"${balance:.2f}"))
 
     return 1 if errors else 0
 

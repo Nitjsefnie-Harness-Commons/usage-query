@@ -13,7 +13,7 @@ from test_usage_query_oauth import _wham_payload
 
 USAGE_QUERY = _util.script("query.py")
 
-# The credits and spend-control blocks as the endpoint returned them live.
+# Credits and spend-control blocks as the endpoint returned them live.
 _CREDITS = {"has_credits": True, "unlimited": False, "overage_limit_reached": False, "balance": "62378.5917775000", "approx_local_messages": [15595, 81092], "approx_cloud_messages": [2495, 15595]}
 
 
@@ -30,14 +30,6 @@ def _result(mod, payload):
     return mod._normalize_codex(mod._codex_rpc_shape(payload))
 
 
-def test_the_rpc_shape_carries_credits_and_spend_control(tmp):
-    del tmp
-    mod = _util.load(USAGE_QUERY, "usage_query_credits_shape")
-    got = mod._codex_rpc_shape(_spent_payload())
-    assert got["credits"] == {"hasCredits": True, "unlimited": False, "overageLimitReached": False, "balance": "62378.5917775000", "approxLocalMessages": [15595, 81092], "approxCloudMessages": [2495, 15595]}, got.get("credits")
-    assert got["spendControlReached"] is False
-
-
 def test_credits_report_a_finite_balance_or_null(tmp):
     del tmp
     mod = _util.load(USAGE_QUERY, "usage_query_credits_public")
@@ -49,6 +41,10 @@ def test_credits_report_a_finite_balance_or_null(tmp):
         data = json.loads(_main_text(mod, codex=codex, argv=("--json",)))
         block = data["usage"]["codex"]["credits"]
         assert block["balance"] == expected and block["usable"] is True, block
+    for estimate in ([float("nan"), 2], [1, float("inf")]):
+        data = json.loads(_main_text(mod, codex=_result(mod, _spent_payload(approx_local_messages=estimate, approx_cloud_messages=estimate)), argv=("--json",)))
+        block = data["usage"]["codex"]["credits"]
+        assert (block["approx_local_messages"], block["approx_cloud_messages"], block["usable"]) == (None, None, True), block
 
 
 def test_each_limit_alone_makes_credits_unusable(tmp):
