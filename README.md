@@ -201,7 +201,8 @@ stash that held no refresh token is adopted only by that stash), so a swap in
 between moves the pair with its account: it records the pair beside that file,
 writes it the same way, then uses its access token while fresh and otherwise
 sends its refresh token. A record whose fingerprint neither the live file nor
-any stash still holds, or that cannot be parsed, is removed with its temp file.
+any stash still holds, or that cannot be parsed, is removed with the temp file
+beside it; a temp file left beside a linked credential file's target is not.
 A run killed or failing after the grant, waiting for the storage write lock or
 between writing a temp file and replacing a credential file, so loses no
 rotated pair whose records could be written.
