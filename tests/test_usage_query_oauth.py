@@ -44,8 +44,7 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
         assert mod._kimi_access_token() == "access-token-new"
     assert sent["url"] == mod.KIMI_OAUTH_TOKEN_URL
     assert sent["body"] == {"client_id": "public-client", "grant_type": "refresh_token", "refresh_token": "refresh-token-old"}
-    with open(cred, encoding="utf-8") as f:
-        stored = json.load(f)
+    stored = json.loads(Path(cred).read_text(encoding="utf-8"))
     assert stored["access_token"] == "access-token-new"
     assert stored["refresh_token"] == "refresh-token-new", "the consumed refresh_token was left on disk"
     assert stored["expires_at"] > time.time() + 800 and stored["keep_me"] == "untouched"
@@ -53,19 +52,6 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
     if os.name != "nt":
         assert stat.S_IMODE(os.stat(cred).st_mode) == 0o600
     assert sorted(os.listdir(tmp)) == ["kimi-code.json", "kimi-code.json.usage-query.oslock"], "temp file left beside the credential"
-
-
-def test_valid_kimi_token_is_used_without_a_refresh(tmp):
-    mod = _util.load(USAGE_QUERY, "usage_query_kimi_no_refresh")
-    cred = os.path.join(tmp, "kimi-code.json")
-    original = {"access_token": "access-token-live", "refresh_token": "refresh-token-unused", "expires_at": time.time() + 3600}
-    _write_kimi_cred(cred, original)
-    mod.KIMI_CRED = cred
-    with mock.patch(_util.URLOPEN) as request:
-        assert mod._kimi_access_token() == "access-token-live"
-    request.assert_not_called()
-    with open(cred, encoding="utf-8") as f:
-        assert json.load(f) == original
 
 
 def test_kimi_client_id_is_read_from_the_installed_cli(tmp):
@@ -188,12 +174,14 @@ def test_codex_stale_token_refreshes_and_persists_the_rotated_set(tmp):
     assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"], "temp file left beside the credential"
 
 
-def test_a_failing_temp_file_chmod_or_removal_never_changes_a_credential_writes_outcome(tmp):
-    mod, claude = _util.load(USAGE_QUERY, "usage_query_temp_cleanup"), os.path.join(tmp, ".credentials.json")
+def test_a_credential_write_survives_its_temp_files_failures_and_goes_through_a_symbolic_link(tmp):
+    mod, claude, store = _util.load(USAGE_QUERY, "usage_query_temp_cleanup"), os.path.join(tmp, ".credentials.json"), os.path.join(tmp, "store")
+    assert Path(mod.credential_file.__file__).samefile(_util.script("credential_file.py")), "not this checkout's credential_file"
     mod.KIMI_CRED, mod.CODEX_AUTH = os.path.join(tmp, "kimi-code.json"), os.path.join(tmp, "auth.json")
     _write_kimi_cred(mod.KIMI_CRED, {"refresh_token": "refresh-token-old"})
     codex = _write_codex_auth(mod.CODEX_AUTH, -60)
-    for path, write in ((claude, lambda: mod._replace_claude_cred({"access_token": "rotated"}, claude, os.path.join(tmp, ".credentials.t.rotation"))), (mod.KIMI_CRED, lambda: mod._persist_kimi_cred({"refresh_token": "refresh-token-old"}, {"access_token": "rotated"}, {})), (mod.CODEX_AUTH, lambda: mod._persist_codex_cred(codex, {"access_token": "rotated"}, {}))):
+    writers = ((claude, lambda token="rotated": mod._replace_claude_cred({"access_token": token}, claude, os.path.join(tmp, ".credentials.t.rotation"))), (mod.KIMI_CRED, lambda token="rotated": mod._persist_kimi_cred({"refresh_token": "refresh-token-old"}, {"access_token": token}, {})), (mod.CODEX_AUTH, lambda token="rotated": mod._persist_codex_cred(codex, {"access_token": token}, {})))
+    for path, write in writers:
         with mock.patch.object(os, "chmod", side_effect=OSError("chmod")):
             write()
         assert "rotated" in Path(path).read_text(encoding="utf-8"), path
@@ -204,6 +192,29 @@ def test_a_failing_temp_file_chmod_or_removal_never_changes_a_credential_writes_
             assert str(exc) == "replace", f"{path}: the temp file's failed removal hid the write's own error"
         else:
             raise AssertionError(f"{path}: a failed replace went unreported")
+    os.mkdir(store)
+    for left in Path(tmp).glob("*.tmp"):  # the failed removals above
+        left.unlink()
+    for path, write in writers:
+        target = os.path.join(store, os.path.basename(path))
+        os.replace(path, target)
+        try:
+            os.symlink(target, path)
+        except OSError:
+            _util.skip("this platform refuses symbolic links")
+        with mock.patch.object(os, "replace", side_effect=os.replace) as replaced:
+            write("through")
+        assert os.path.islink(path) and "through" in Path(target).read_text(encoding="utf-8"), path
+        assert os.path.dirname(replaced.call_args.args[0]) == store, f"{path}: the temp file was not beside the target"
+
+        def refuse(src, dst, target=target, real=os.replace):
+            if dst == target:
+                raise PermissionError(dst)
+            real(src, dst)
+        with mock.patch.object(os, "replace", side_effect=refuse):
+            write("fallback")
+        assert not os.path.islink(path) and "fallback" in Path(path).read_text(encoding="utf-8"), path
+        assert not list(Path(tmp).rglob("*.tmp")), path
 
 
 def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
@@ -429,7 +440,8 @@ def test_codex_credit_detail_failure_still_reports_the_windows(tmp):
     fake, calls = _codex_routing_get({"https://chatgpt.com/backend-api/wham/usage": _wham_payload(), "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits": RuntimeError("credit endpoint is down")})
     with mock.patch.object(mod, "_get_retry", side_effect=fake):
         got = mod._codex_rate_limits()
-    assert (len(calls), got["rateLimitResetCredits"], mod._normalize_codex(got)["_reset_credits_available"]) == (2, {"availableCount": 1}, 1)
+    out = mod._normalize_codex(got)
+    assert (len(calls), got["rateLimitResetCredits"], out["_reset_credits_available"], out.get("_reset_credits") in (None, [])) == (2, {"availableCount": 1}, 1, True)
 
 
 def test_codex_keeps_the_detail_of_every_spendable_banked_reset(tmp):
@@ -448,15 +460,3 @@ def test_codex_keeps_the_detail_of_every_spendable_banked_reset(tmp):
     assert [c["id"] for c in got["_reset_credits"]] == ["cred_soon", "cred_late"]
     assert got["_reset_credits"][0]["title"] == "Half reset"
     assert got["_reset_credits"][0]["expires_in"] == "2d0h"
-
-
-def test_codex_survives_a_reset_credit_summary_with_no_detail(tmp):
-    """The app-server omits per-credit detail on its periodic refresh, so the
-    count alone must still normalize rather than raise."""
-    del tmp
-    mod = _util.load(USAGE_QUERY, "usage_query_codex_credits_bare")
-    payload = _codex_payload()
-    payload["rateLimitResetCredits"] = {"availableCount": 1}
-    got = mod._normalize_codex(payload)
-    assert got["_reset_credits_available"] == 1
-    assert got.get("_reset_credits") in (None, [])

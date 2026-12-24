@@ -107,6 +107,7 @@
 !/usage_query_lib/claude_probe.py
 !/usage_query_lib/claude_rotation.py
 !/usage_query_lib/claude_state.py
+!/usage_query_lib/credential_file.py
 !/usage_query_lib/helper_process.py
 !/usage_query_lib/http_request.py
 !/usage_query_lib/locks.py
