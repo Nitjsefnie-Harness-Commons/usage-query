@@ -300,8 +300,10 @@ list cached and shows no marker.
 When `~/.agent-bundle/scripts/openrouter_key.py` exists, every provider selection
 also runs it as `credits --json` with a timeout. Its returned object appears
 under the top-level `openrouter` key, for example
-`{"total_credits": 170.0, "total_usage": 166.6, "balance": 3.36}`; text output
-adds `OpenRouter balance $3.36`. An absent helper adds nothing. A failed helper
+`{"total_credits": 170.0, "total_usage": 166.6, "balance": 3.36}`, with a
+non-finite value in the helper's reply reported as `null`; text output
+adds `OpenRouter balance $3.36`, or `OpenRouter balance unavailable` for a `null`
+balance. An absent helper adds nothing. A failed helper
 adds one `errors.openrouter` entry and no balance. Account or helper errors
 make the command exit nonzero; `--quiet` suppresses their text error lines.
 On POSIX, a terminating signal sent to usage-query while the helper runs also
