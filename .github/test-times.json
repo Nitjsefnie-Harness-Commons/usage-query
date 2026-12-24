@@ -336,7 +336,8 @@
         1.9,
         4.47,
         2.16,
-        4.68
+        4.68,
+        1.98
       ],
       "tests/test_claude_backoff.py": [
         0.35
@@ -344,7 +345,8 @@
       "tests/test_claude_pending_swap.py": [
         3.1,
         1.39,
-        3.28
+        3.28,
+        1.49
       ],
       "tests/test_claude_rotation.py": [
         0.82
@@ -373,7 +375,8 @@
         4.69,
         2.77,
         2.48,
-        5.39
+        5.39,
+        5.05
       ],
       "tests/test_run_sweep.py": [
         0.44
@@ -467,7 +470,8 @@
       ],
       "tests/test_stale_error.py": [
         2.17,
-        3.53
+        3.53,
+        1.69
       ],
       "tests/test_terminal_text.py": [
         0.09
