@@ -1,5 +1,5 @@
-"""A linked file stays a link unless its target's write fails; `temp` is the exact temp path,
-its name reused beside the target, else `prefix` names a random one."""
+"""Replace a credential file whole; a link stays unless its target's write fails.
+`temp`: exact temp path (name kept beside target), else `prefix` names a random one."""
 import json
 import os
 import tempfile
