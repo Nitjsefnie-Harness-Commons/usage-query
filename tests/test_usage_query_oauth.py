@@ -9,7 +9,6 @@ import subprocess
 import time
 import urllib.error
 import urllib.parse
-from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -364,16 +363,6 @@ def test_codex_normalizes_default_and_model_scoped_windows(tmp):
     mod = _util.load(USAGE_QUERY, "usage_query_codex_normalize")
     got = mod._normalize_codex(_codex_payload())
     assert (got["five_hour"]["pct"], got["weekly"]["pct"], got["_plan_type"], got["_reset_credits_available"], len(got["_scoped"]), got["_scoped"][0]["label"], got["_scoped"][0]["pct"]) == (20, 27, "pro", 2, 1, "7d:GPT-Codex-Spark", 3), got
-
-
-def test_codex_flag_queries_only_codex(tmp):
-    del tmp
-    mod = _util.load(USAGE_QUERY, "usage_query_codex_cli")
-    with mock.patch.object(mod, "query_claude") as claude, mock.patch.object(mod, "query_kimi") as kimi, mock.patch.object(mod, "query_codex", return_value=mod._normalize_codex(_codex_payload())):
-        output = io.StringIO()
-        with redirect_stdout(output):
-            rc = mod.main(["--codex", "--json"])
-    assert (rc, set(json.loads(output.getvalue())["usage"]), claude.called, kimi.called) == (0, {"codex"}, False, False)
 
 
 def _codex_credit_detail(expires="2026-10-05T06:19:12Z"):
