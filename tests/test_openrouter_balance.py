@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -214,6 +215,20 @@ def test_a_group_already_gone_at_the_kill_still_ends_the_query_in_its_timeout_or
         with mock.patch.object(os, "killpg", killpg), mock.patch.object(subprocess.Popen, "communicate", side_effect=ending), suppress(KeyboardInterrupt):
             assert "TimeoutExpired" in json.loads(run(mod, "--json")[1])["errors"]["openrouter"], error  # or the interrupt propagates
     assert len(killed) == 4, killed
+
+
+def test_a_handler_installed_from_c_survives_the_helper(tmp):
+    if os.name != "posix":
+        _util.skip("faulthandler.register is POSIX-only")
+    setup(tmp, "print('{\"balance\": 1}')\n")
+    code = ("import faulthandler, os, signal\n"
+            "from usage_query_lib import query\n"
+            "sigs, log = (signal.SIGUSR1, signal.SIGINT), open('dumps', 'w')\n"
+            "signal.signal(sigs[0], signal.SIG_DFL), signal.signal(sigs[1], signal.default_int_handler)  # not inherited ignored, so the helper run traps both\n"
+            "[faulthandler.register(sig, file=log) for sig in sigs]\n"
+            "assert query.query_openrouter() == {'balance': 1}\n[os.kill(os.getpid(), sig) for sig in sigs]\n")
+    done = subprocess.run([sys.executable, "-c", code], cwd=tmp, env=dict(os.environ, PYTHONPATH=str(_util._PROJECT_ROOT)), capture_output=True, text=True, check=False, timeout=60)
+    assert done.returncode == 0 and (Path(tmp) / "dumps").read_text().count("most recent call first") == 2, done
 
 
 def test_invalid_json_or_balance_is_an_error(tmp):
