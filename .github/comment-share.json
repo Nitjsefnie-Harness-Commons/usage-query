@@ -12,8 +12,8 @@
     2332
   ],
   ".github/workflows/lint.yml": [
-    575,
-    1635
+    559,
+    1719
   ],
   ".github/workflows/pr-gate.yml": [
     427,
@@ -32,8 +32,8 @@
     6352
   ],
   ".github/workflows/types.yml": [
-    643,
-    1238
+    632,
+    1294
   ],
   "tests/_util.py": [
     995,
