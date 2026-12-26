@@ -1,4 +1,5 @@
 name: audit
+# No push or pull_request trigger (so no push SHA in the group): ci gate calls this.
 on:
   schedule:
     - cron: '12 4 * * *'
@@ -23,9 +24,9 @@ jobs:
           manifests: 'requirements*.txt'
           pip-audit-requirements: 'requirements-pip-audit.txt'
           python-version: '3.15'
-          only-binary: 'false'
+          only-binary: 'true'
           require-hashes: 'false'
-          install-retry: 'none'
+          install-retry: 'pip'
           audit-options: ''
           retry-on: 'transport-and-service'
           audit-retry: 'three-attempts'
@@ -35,6 +36,3 @@ jobs:
           sdist-wheels: ''
           sdist-wheels-for: ''
           ignore-vulns: ''
-          ecosystems: 'python'
-          node-version: '24.24.0'
-          pnpm-version: '12.23.0'

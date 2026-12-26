@@ -44,11 +44,11 @@ updates:
     # `analyze` fails, so one group keeps their bumps in one pull request.
     # A group applies to one update kind, so there is one group for each.
     groups:
-      codeql-action:
+      github-actions:
         applies-to: version-updates
         patterns:
-          - "github/codeql-action/*"
-      codeql-action-security:
+          - "*"
+      github-actions-security:
         applies-to: security-updates
         patterns:
-          - "github/codeql-action/*"
+          - "*"
