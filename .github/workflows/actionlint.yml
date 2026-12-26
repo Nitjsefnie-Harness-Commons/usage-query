@@ -43,7 +43,7 @@ concurrency:
 jobs:
   actionlint:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     env:
       # Nitjsefnie-OSC/actionlint, not stock rhysd/actionlint: upstream 1.7.12
@@ -78,6 +78,7 @@ jobs:
           tar -xzf "$tarball" actionlint
           ./actionlint --version
 
+      # No PyYAML step: there is no action.yml here to read.
       - name: Install zizmor
         id: install_zizmor
         run: >-
@@ -99,4 +100,13 @@ jobs:
           # known-vulnerable action versions). Read-only, and this workflow
           # declares contents: read.
           GH_TOKEN: ${{ github.token }}
-        run: zizmor --no-progress .github/workflows/
+        # Exit 1 is zizmor's audit error, such as an online audit's failed
+        # GitHub API call, and is retried; a finding exits 11-14 at once.
+        run: |
+          for attempt in 1 2 3; do
+            status=0
+            zizmor --no-progress .github/workflows/ || status=$?
+            if [ "$status" -ne 1 ] || [ "$attempt" -eq 3 ]; then exit "$status"; fi
+            echo "attempt $attempt: zizmor exited 1, an audit error; retrying"
+            sleep $(( attempt * 15 ))
+          done

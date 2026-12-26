@@ -9,14 +9,14 @@ name: types
 # each are guarded at runtime, not by the platform the check happens to run on.
 #
 # No runtime dependencies to install -- the package is stdlib-only.
+#
+# The job is named for its tool; ci gate calls it, so no push/PR trigger.
 
 on:
   workflow_call:
   workflow_dispatch:
 
-# Least privilege: this job only reads the tree. Without an explicit
-# block it inherits the repository default, which can be read/write
-# for the whole token.
+# Least privilege: without a block the token gets the repository default.
 permissions:
   contents: read
 

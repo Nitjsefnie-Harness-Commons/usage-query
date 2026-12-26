@@ -1,6 +1,7 @@
 name: lint
 
-# Two gates, one job each so a failure says which tool found it.
+# Two gates, one job each so a failure says which tool found it. ci gate
+# calls them, so there is no push or pull_request trigger.
 #
 # Style opinions stay off (max-line-length = 10000 in setup.cfg, and .pylintrc
 # disables the formatting and metric checks): these exist for real defects, not
@@ -11,9 +12,7 @@ on:
   workflow_call:
   workflow_dispatch:
 
-# Least privilege: this job only reads the tree. Without an explicit
-# block it inherits the repository default, which can be read/write
-# for the whole token.
+# Least privilege: without a block the token gets the repository default.
 permissions:
   contents: read
 
