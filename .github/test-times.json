@@ -64,7 +64,8 @@
         0.68
       ],
       "tests/test_stale_error.py": [
-        1.46
+        1.46,
+        2.53
       ],
       "tests/test_terminal_text.py": [
         0.07
@@ -386,7 +387,8 @@
         5.39,
         5.05,
         2.81,
-        6.08
+        6.08,
+        3.01
       ],
       "tests/test_run_sweep.py": [
         0.44
