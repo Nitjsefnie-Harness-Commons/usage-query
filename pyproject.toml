@@ -8,7 +8,8 @@ dynamic = ["version"]
 description = "Rate-limit and quota utilization across Claude Code, Kimi, Codex and z.ai accounts"
 readme = "README.md"
 requires-python = ">=3.14"
-license = "MIT"
+license = "LicenseRef-MITNC-1.1"
+license-files = ["LICENSE", "LICENSES/*"]
 authors = [{ name = "Nitjsefnie" }]
 keywords = ["claude", "codex", "kimi", "zai", "rate-limit", "quota", "usage"]
 classifiers = [
