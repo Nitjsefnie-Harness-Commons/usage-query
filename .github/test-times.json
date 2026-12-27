@@ -417,7 +417,8 @@
       ],
       "tests/test_zai_weekly_resets.py": [
         1.38,
-        4.14
+        4.14,
+        0.92
       ]
     },
     "windows-latest-py3.15": {
@@ -437,7 +438,8 @@
         3.87,
         1.62,
         6.52,
-        1.61
+        1.61,
+        1.01
       ],
       "tests/test_claude_accounts_lock.py": [
         1.53,
@@ -446,7 +448,8 @@
         6.6,
         5.29,
         2.43,
-        2.19
+        2.19,
+        1.35
       ],
       "tests/test_claude_backoff.py": [
         0.25,
@@ -466,7 +469,8 @@
         0.61,
         2.37,
         6.73,
-        0.89
+        0.89,
+        0.5
       ],
       "tests/test_codex_credits.py": [
         0.18
@@ -488,7 +492,8 @@
         5.73,
         7.53,
         7.29,
-        8.32
+        8.32,
+        5.09
       ],
       "tests/test_package_contract.py": [
         0.43
@@ -500,7 +505,8 @@
         4.78,
         15.72,
         2.98,
-        2.63
+        2.63,
+        2.19
       ],
       "tests/test_run_sweep.py": [
         0.28
@@ -512,7 +518,8 @@
         2.17,
         3.53,
         1.69,
-        5.88
+        5.88,
+        1.61
       ],
       "tests/test_terminal_text.py": [
         0.09
