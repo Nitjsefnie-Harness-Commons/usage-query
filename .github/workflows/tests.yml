@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
 
       - id: plan
-        uses: Nitjsefnie-Actions/test-ratchet/plan@2f597ef7ce2a66f28095434d7642ccf8a2bf1025 # v2.7.0
+        uses: Nitjsefnie-Actions/test-ratchet/plan@e42b93c734dfaf310bbfb64501b517878cc06dc7 # v2.7.2
         with:
           tests: tests/**/test_*.py
           times: .github/test-times.json
@@ -73,7 +73,7 @@ jobs:
       # The action installs its own hashed pytest, pytest-cov and pytest-xdist
       # pins; the package itself needs nothing beyond the standard library.
       - name: Run this shard of every usage-query suite with coverage
-        uses: Nitjsefnie-Actions/test-ratchet/run@2f597ef7ce2a66f28095434d7642ccf8a2bf1025 # v2.7.0
+        uses: Nitjsefnie-Actions/test-ratchet/run@e42b93c734dfaf310bbfb64501b517878cc06dc7 # v2.7.2
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         with:
