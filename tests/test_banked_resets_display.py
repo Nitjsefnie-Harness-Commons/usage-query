@@ -23,7 +23,7 @@ FROZEN = datetime(2026, 9, 30, 12, 0, 0, tzinfo=timezone.utc)
 
 def _at(moment):
     """An aware UTC moment rendered the way the table renders resets."""
-    return moment.astimezone().strftime("%Y-%m-%d %H:%M")
+    return moment.astimezone().isoformat(sep=" ", timespec="minutes")
 
 
 # One available "Full reset" credit, as the credit endpoint spells it.

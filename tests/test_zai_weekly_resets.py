@@ -45,7 +45,7 @@ def _local(wall):
     """A UTC+8 wall-clock string rendered the way the table renders resets."""
     utc8 = timezone(timedelta(hours=8))
     moment = datetime.strptime(wall, "%Y-%m-%d %H:%M:%S").replace(tzinfo=utc8)
-    return moment.astimezone().strftime("%Y-%m-%d %H:%M")
+    return moment.astimezone().isoformat(sep=" ", timespec="minutes")
 
 
 class _Endpoints:

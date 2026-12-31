@@ -359,9 +359,9 @@ with the same key and headers, cached in its own file with the same TTL and
 stale fallback. It is fetched only alongside a live quota fetch, so a run
 the quota cache answers makes no network call at all. The z.ai `7d` row ends
 with the shared banked-resets annotation — how many weekly resets are
-available and when the earliest of them expires, machine-local like every
-other reset time — e.g. `4 banked resets available (earliest expires
-2026-10-28 17:13, in 29d6h)` for an expiry of 2026-10-29 00:13:36 UTC+8 seen
+available and when the earliest of them expires, machine-local with its UTC offset like
+every other reset time — e.g. `4 banked resets available (earliest expires
+2026-10-28 17:13+01:00, in 29d6h)` for an expiry of 2026-10-29 00:13:36 UTC+8 seen
 from Europe/Prague; a stale list appends `; cached Ns`. JSON carries the
 private `usage.zai._weekly_resets` (`available`, `earliest_expires_at`,
 `earliest_expires_in`, plus `stale_age` when served from an old cache) with
