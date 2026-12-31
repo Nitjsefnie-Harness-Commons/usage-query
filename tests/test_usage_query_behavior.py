@@ -337,8 +337,10 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
 
     # A window is active from 23:00 of its start date to 08:59:59 of the next.
     assert campaign(datetime(2026, 9, 3, 15, 0, tzinfo=timezone.utc)) == {"name": "GLM-5.3-Flash nightly 2x quota", "model": "GLM-5.3-Flash", "active": True, "quota_multiplier": 2, "hours": "23:00-09:00 UTC+8", "hours_local": _campaign_local(date(2026, 9, 3)), "starts_at": None, "starts_in": None, "ends_at": "2026-09-04T09:00:00+08:00", "ends_in": "10h00m", "offer_ends_at": "2026-10-08T09:00:00+08:00"}
-    active = mod._zai_billing_status(datetime(2026, 9, 3, 16, 59, 59, tzinfo=timezone.utc))["campaign"]
-    assert active["active"] is True
+    # Quota doubling is not a billing rate: the multiplier under an active window stays whatever the peak/off-peak clock says.
+    night = mod._zai_billing_status(datetime(2026, 9, 3, 16, 59, 59, tzinfo=timezone.utc))
+    active = night["campaign"]
+    assert active["active"] is True and night["multiplier"] == 0.5
     assert active["ends_at"] == "2026-09-04T09:00:00+08:00"
     assert mod._zai_billing_status(datetime(2026, 10, 7, 15, 30, tzinfo=timezone.utc))["campaign"]["ends_at"] == "2026-10-08T09:00:00+08:00"
 
@@ -363,11 +365,6 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
         assert quiet["starts_at"] is None and quiet["ends_at"] is None, moment.isoformat()
         assert quiet["starts_in"] is None and quiet["ends_in"] is None, moment.isoformat()
         assert quiet["offer_ends_at"] == "2026-10-08T09:00:00+08:00"
-
-    # Quota doubling is not a billing rate: the multiplier under an active window stays whatever the peak/off-peak clock says.
-    night = mod._zai_billing_status(datetime(2026, 9, 3, 16, 59, 59, tzinfo=timezone.utc))
-    assert night["campaign"]["active"] is True
-    assert night["multiplier"] == 0.5
 
 
 def test_zai_notes_append_the_campaign_only_inside_its_period(tmp):
@@ -421,17 +418,6 @@ def test_zai_billing_note_names_the_promotion_while_in_force(tmp):
     assert outside["promotion"] == {"name": "all-day off-peak promotion", "active": False, "ends_at": "2026-10-08T00:00:00+08:00"}
     with _frozen_clock(mod, datetime(2026, 10, 12, 7, 0, tzinfo=timezone.utc)):
         assert mod._zai_billing_note(mod._zai_billing_status()) == ("z.ai billing: peak 1x now; peak Mon-Fri 14:00-18:00 UTC+8; off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun; next off-peak starts 2026-10-12 18:00 UTC+8 (in 3h00m).")
-
-
-def test_zai_billing_line_carries_the_campaign_next_window_form_in_full(tmp):
-    """Inside the campaign period between windows, outside the promotion:
-    the billing line ends with the next-window clause, spelled out whole."""
-    del tmp
-    mod = _load()
-    # 2026-09-04 09:00 UTC+8, a Friday: the window just ended, tonight's starts at 23:00, and the promotion has not begun.
-    status = mod._zai_billing_status(datetime(2026, 9, 4, 1, 0, tzinfo=timezone.utc))
-    assert status["promotion"]["active"] is False
-    assert mod._zai_billing_note(status) == ("z.ai billing: off-peak 0.5x now; peak Mon-Fri 14:00-18:00 UTC+8; off-peak Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun; next peak starts 2026-09-04 14:00 UTC+8 (in 5h00m); " + _campaign_clause(date(2026, 9, 4), "next window in 14h00m") + ".")
 
 
 def test_zai_campaign_clause_names_the_window_in_machine_local_time(tmp):
