@@ -120,7 +120,7 @@ Exit status: 2 on bad flags, 1 if `errors` is non-empty (HTTP error, bad payload
 flag-named absent provider), else 0; a default sweep puts absent ones in `unconfigured`.
 
 Cross-platform: stdlib urllib only (no curl). Reset timestamps are rendered in
-the machine's own timezone and labelled "machine-local ... no tz conversion" so
+the machine's own timezone, with its UTC offset, and labelled "machine-local ... no tz conversion" so
 they can be fed straight into local-time consumers (cron etc.) without manual
 UTC->local conversion — the same convention as the hook.
 """
@@ -325,11 +325,12 @@ def _fmt_dur(secs):
 
 
 def _reset_info(iso):
-    """('2026-06-11 14:39 machine-local ...', '1h22m') from an API reset timestamp.
+    """('2026-06-11 14:39+02:00 machine-local ...', '1h22m') from an API reset timestamp.
 
     Rendered in the MACHINE'S OWN timezone (astimezone() with no arg = local tz)
     and labelled as such, so it can be fed straight into local-time consumers
-    WITHOUT conversion. Trailing 'Z' is normalized to +00:00 so fromisoformat
+    WITHOUT conversion; the UTC offset tells apart the two passes of the hour that
+    repeats when the clocks go back. Trailing 'Z' is normalized to +00:00 so fromisoformat
     accepts both Anthropic's and Kimi's timestamp forms; naive timestamps are
     assumed UTC. A null/absent timestamp (the Claude /usage payload returns
     resets_at=null for a window with no active usage) yields a 'no reset
@@ -340,8 +341,7 @@ def _reset_info(iso):
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     dur = _fmt_dur((dt - datetime.now(timezone.utc)).total_seconds())
-    label = dt.astimezone().strftime("%Y-%m-%d %H:%M") + \
-        " machine-local (already adjusted; use as-is, no tz conversion)"
+    label = dt.astimezone().isoformat(sep=" ", timespec="minutes") + _TZ_NOTE
     return label, dur
 
 

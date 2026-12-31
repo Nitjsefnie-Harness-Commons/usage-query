@@ -71,6 +71,20 @@ def test_reset_rendering_handles_inactive_and_unknown_length_windows(tmp):
     assert rows[0][3] == "—" and rows[0][4] == label and rows[0][5] == "—"
 
 
+def test_the_hour_repeated_when_the_clocks_go_back_names_two_different_resets(tmp):
+    del tmp
+    if not hasattr(time, "tzset"):
+        _util.skip("a process cannot choose its own time zone here")
+    mod = _load()
+    try:
+        with mock.patch.dict(os.environ, {"TZ": "CET-1CEST,M3.5.0,M10.5.0/3"}):
+            time.tzset()
+            labels = [mod._reset_info(f"2026-10-25T{hour}:10:30Z")[0] for hour in ("00", "01")]
+    finally:
+        time.tzset()
+    assert [label.split(" machine-local")[0] for label in labels] == ["2026-10-25 02:10+02:00", "2026-10-25 02:10+01:00"]
+
+
 def test_table_output_contains_rows_for_multiple_providers(tmp):
     del tmp
     mod = _load()
