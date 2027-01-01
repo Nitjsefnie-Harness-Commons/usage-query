@@ -475,35 +475,26 @@ def test_live_write_keeps_what_another_writer_added_after_our_read(tmp):
         assert not storage.exists()
 
 
-def test_live_write_saves_to_the_stash_when_a_newer_pair_is_stored(tmp):
+def test_live_write_keeps_a_newer_stored_pair_and_saves_ours_to_a_known_stash(tmp):
     # A /login to another account during our POST: its pair stays live, and ours goes to the posting account's stash, as Claude Code's own save does.
-    with setup(tmp, {"new-access": 25}, LIVE_REFRESH) as (mod, accounts, http):
-        install(accounts)
-        credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
-
-        def other_login():
-            credentials(Path(mod.CLAUDE_CRED), "other-login")
-        with posting(http, other_login):
-            assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
-        assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "other-login-refresh"
-        stash = json.loads((accounts / "alpha.json").read_text(encoding="utf-8"))["claudeAiOauth"]
-        assert stash["refreshToken"] == "new-refresh", stash
-        assert log_lines(accounts) == [("alpha", fp("live-token-refresh"), os.path.normpath(mod.CLAUDE_CRED), "sent"), ("alpha", fp("live-token-refresh"), os.path.normpath(accounts / "alpha.json"), "ok rt_new=" + fp("new-refresh"))]
-
-
-def test_live_write_is_skipped_and_logged_when_no_stash_knows_the_account(tmp):
-    with setup(tmp, {"new-access": 25}, LIVE_REFRESH) as (mod, accounts, http):
-        install(accounts)
-        (accounts / "alpha.json").unlink()  # the live account is unidentified
-        credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
-
-        def other_login():
-            credentials(Path(mod.CLAUDE_CRED), "other-login")
-        with posting(http, other_login):
-            assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
-        assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "other-login-refresh"
-        assert not (accounts / "alpha.json").exists() and not list(Path(mod.CLAUDE_CRED).parent.glob(".credentials.*.*")), "the skipped pair's record was kept"
-        assert log_lines(accounts) == [("?", fp("live-token-refresh"), os.path.normpath(mod.CLAUDE_CRED), "sent"), ("?", fp("live-token-refresh"), os.path.normpath(mod.CLAUDE_CRED), "write_skipped_newer rt_new=" + fp("new-refresh"))]
+    for name in ("alpha", "?"):  # ?: no stash knows the live account
+        home = os.path.join(tmp, "known" if name == "alpha" else "unknown")
+        os.makedirs(home)
+        with setup(home, {"new-access": 25}, LIVE_REFRESH) as (mod, accounts, http):
+            install(accounts)
+            stash = accounts / "alpha.json"
+            if name == "?":
+                stash.unlink()
+            credentials(Path(mod.CLAUDE_CRED), "live-token", stale=True)
+            with posting(http, lambda mod=mod: credentials(Path(mod.CLAUDE_CRED), "other-login")):
+                assert mod._claude_access_token(mod.CLAUDE_CRED, {}) == "new-access"
+            assert live_oauth(mod)["claudeAiOauth"]["refreshToken"] == "other-login-refresh"
+            if name == "alpha":
+                assert json.loads(stash.read_text(encoding="utf-8"))["claudeAiOauth"]["refreshToken"] == "new-refresh"
+            else:
+                assert not stash.exists() and not list(Path(mod.CLAUDE_CRED).parent.glob(".credentials.*.*")), "the skipped pair's record was kept"
+            path, outcome = (stash, "ok") if name == "alpha" else (mod.CLAUDE_CRED, "write_skipped_newer")
+            assert log_lines(accounts) == [(name, fp("live-token-refresh"), os.path.normpath(mod.CLAUDE_CRED), "sent"), (name, fp("live-token-refresh"), os.path.normpath(path), f"{outcome} rt_new=" + fp("new-refresh"))]
 
 
 def test_live_write_proceeds_when_the_stored_refresh_token_is_empty(tmp):
