@@ -59,7 +59,6 @@ def _campaign_clause(night, state):
 
 
 def test_reset_rendering_handles_inactive_and_unknown_length_windows(tmp):
-    del tmp
     mod = _load()
     label, duration = mod._reset_info(None)
     assert label == "no reset scheduled (window inactive)"
@@ -72,7 +71,6 @@ def test_reset_rendering_handles_inactive_and_unknown_length_windows(tmp):
 
 
 def test_the_hour_repeated_when_the_clocks_go_back_names_two_different_resets(tmp):
-    del tmp
     if not hasattr(time, "tzset"):
         _util.skip("a process cannot choose its own time zone here")
     mod = _load()
@@ -86,7 +84,6 @@ def test_the_hour_repeated_when_the_clocks_go_back_names_two_different_resets(tm
 
 
 def test_table_output_contains_rows_for_multiple_providers(tmp):
-    del tmp
     mod = _load()
     rows = []
     for account, used in (("Claude", 20), ("Kimi", 40), ("Codex", 60)):
@@ -114,7 +111,6 @@ def _assert_provider_selection(mod, flag, selected):
 
 
 def test_provider_selection_flags_query_only_the_selected_account(tmp):
-    del tmp
     mod = _load()
     for flag, selected in (("--claude", "claude"), ("--kimi", "kimi"), ("--codex", "codex"), ("--zai", "zai")):
         _assert_provider_selection(mod, flag, selected)
@@ -124,7 +120,6 @@ def test_an_uninstalled_provider_is_skipped_not_reported_as_an_error(tmp):
     """A default sweep asks what is on this box; a provider that is not on it
     is not a failure. Removing Kimi from a machine turned every query into
     `Kimi: ERROR - FileNotFoundError ...` on stderr with exit status 1."""
-    del tmp
     mod = _load()
     absent = mod.ProviderNotConfigured("Kimi is not configured on this machine")
     with mock.patch.object(mod, "query_claude", side_effect=lambda **_kwargs: {"five_hour": {"pct": 1}}), mock.patch.object(mod, "query_kimi", side_effect=absent), mock.patch.object(mod, "query_codex", side_effect=lambda **_kwargs: {"five_hour": {"pct": 2}}), mock.patch.object(mod, "query_zai", side_effect=absent):
@@ -138,7 +133,6 @@ def test_an_uninstalled_provider_is_skipped_not_reported_as_an_error(tmp):
 
 def test_naming_an_uninstalled_provider_is_still_an_error(tmp):
     """Asking for it by name makes its absence the answer to the question."""
-    del tmp
     mod = _load()
     absent = mod.ProviderNotConfigured("Kimi is not configured on this machine")
     with mock.patch.object(mod, "query_kimi", side_effect=absent):
@@ -165,7 +159,6 @@ def test_a_removed_provider_is_not_spoken_for_by_its_leftover_cache(tmp):
 
 
 def test_version_flag_prints_the_tool_version_without_querying(tmp):
-    del tmp
     mod = _load()
     output = io.StringIO()
     with redirect_stdout(output):
@@ -188,7 +181,6 @@ def _zai_envelope():
 
 
 def test_zai_normalization_keys_windows_plan_and_scoped_extras(tmp):
-    del tmp
     mod = _load()
     frozen = datetime(2026, 8, 28, 12, 0, tzinfo=timezone.utc)
     with _frozen_clock(mod, frozen):
@@ -203,7 +195,6 @@ def test_zai_normalization_keys_windows_plan_and_scoped_extras(tmp):
 
 
 def test_zai_peak_note_follows_the_published_window(tmp):
-    del tmp
     mod = _load()
     cases = [(datetime(2026, 1, 5, 7, 0, tzinfo=timezone.utc), "peak 1x"), (datetime(2026, 1, 5, 9, 59, tzinfo=timezone.utc), "peak 1x"), (datetime(2026, 1, 5, 10, 0, tzinfo=timezone.utc), "off-peak 0.5x"), (datetime(2026, 1, 5, 5, 59, tzinfo=timezone.utc), "off-peak 0.5x"), (datetime(2026, 1, 10, 15, 0, tzinfo=timezone.utc), "off-peak 0.5x")]
     for moment, expected in cases:
@@ -212,7 +203,6 @@ def test_zai_peak_note_follows_the_published_window(tmp):
 
 
 def test_zai_human_and_json_output_include_billing_schedule(tmp):
-    del tmp
     mod = _load()
     billing = {"state": "off-peak", "multiplier": 0.5, "peak_hours": "Mon-Fri 14:00-18:00 UTC+8", "off_peak_hours": "Mon-Fri 00:00-14:00 and 18:00-24:00 UTC+8; all day Sat-Sun", "next_transition": {"state": "peak", "at": "2026-01-12T14:00:00+08:00", "in": "1d15h"}}
     result = {"five_hour": {"pct": 1.0, "pace_pct": 2.0, "recover_in": None, "resets_at": "reset", "resets_in": "1h", "peak_note": "off-peak 0.5x"}, "_billing": billing}
@@ -312,7 +302,6 @@ def test_zai_query_rejects_a_keyless_entry_and_an_error_envelope(tmp):
 def test_no_banked_reset_note_when_none_are_available(tmp):
     """Nothing to spend is not news: the note is absent rather than reading
     'none', so the table stays as quiet as it was before this existed."""
-    del tmp
     mod = _load()
     codex = {"five_hour": {"pct": 10.0, "pace_pct": 50.0, "recover_in": None, "resets_at": "reset", "resets_in": "1h"}, "_reset_credits_available": 0}
     absent = mod.ProviderNotConfigured("not configured on this machine")
@@ -329,7 +318,6 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
     doubled': one window [D 23:00, D+1 09:00) UTC+8 per date D from
     2026-09-03 through 2026-10-07, so the last window ends 2026-10-08 09:00.
     The campaign is quota, not billing: it never moves the multiplier."""
-    del tmp
     mod = _load()
 
     def campaign(moment):
@@ -368,7 +356,6 @@ def test_zai_campaign_windows_nightly_2300_to_0900(tmp):
 
 
 def test_zai_notes_append_the_campaign_only_inside_its_period(tmp):
-    del tmp
     mod = _load()
     # Active window: the compact label and the full billing line both carry the doubling, with the current window's end.
     with _frozen_clock(mod, datetime(2026, 9, 3, 16, 30, tzinfo=timezone.utc)):
@@ -405,7 +392,6 @@ def test_zai_billing_note_names_the_promotion_while_in_force(tmp):
     """The all-day off-peak promotion is announced while it runs - with its
     end - and never outside it: outside the promotion the billing line is
     byte-identical to what 1.3.1 printed."""
-    del tmp
     mod = _load()
     # 2026-09-28 15:00 UTC+8: inside the promotion, inside the campaign period between nightly windows, next real peak past the promotion.
     moment = datetime(2026, 9, 28, 7, 0, tzinfo=timezone.utc)
@@ -424,7 +410,6 @@ def test_zai_campaign_clause_names_the_window_in_machine_local_time(tmp):
     """The same window, in a known zone: 23:00-09:00 UTC+8 is 17:00-03:00 in
     Central European Summer Time. Pinned with TZ so the literal is checked,
     not only a value the test computed the way the code does."""
-    del tmp
     if not hasattr(time, "tzset"):
         _util.skip("time.tzset is POSIX-only")
     mod = _load()
@@ -476,7 +461,6 @@ def test_zai_campaign_window_honours_a_start_minute_off_the_hour(tmp):
     building it with .replace(hour=START_MIN // 60) silently drops
     START_MIN % 60, so a 23:30 start would open at 23:00, end at 08:30, and
     disagree with the minute-of-day comparison that selects the night."""
-    del tmp
     mod = _load()
 
     def campaign(moment):
