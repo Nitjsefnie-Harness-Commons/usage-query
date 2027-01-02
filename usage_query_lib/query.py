@@ -1990,6 +1990,8 @@ def _normalize_codex(data):
             if suffix:
                 label += ":%s" % suffix
             normalized["label"] = label
+            if is_default:
+                normalized["whole_account"] = True
             scoped.append(normalized)
     if scoped:
         out["_scoped"] = scoped
@@ -2008,7 +2010,7 @@ def _normalize_codex(data):
             available,
             expiring[0]["expires_at"] if expiring else None,
             expiring[0]["expires_in"] if expiring else None,
-            tuple(k for k in ("five_hour", "weekly") if k in out))
+            [k for k in ("five_hour", "weekly") if k in out] + [w["label"] for w in scoped if w.get("whole_account")])
         if banked:
             out["banked_resets"] = banked
     credit_info = _codex_credits(data)
@@ -2213,11 +2215,11 @@ def _table_rows(account, res):
     first_note = _codex_banked_row_note(res)
     credit_info = (res.get("credits")
                    if isinstance(res.get("credits"), dict) else None)
+    windows = [(label, res[key], True) for label, key in (("5h", "five_hour"), ("7d", "weekly"))
+               if isinstance(res.get(key), dict)]
+    windows += [(sc["label"], sc, sc.get("whole_account")) for sc in res.get("_scoped") or []]
     rows = []
-    for label, key in (("5h", "five_hour"), ("7d", "weekly")):
-        w = res.get(key)
-        if not isinstance(w, dict):
-            continue
+    for label, w, whole_account in windows:
         if w.get("peak_note"):
             label += f" ({w['peak_note']})"
         if w.get("stale_age"):
@@ -2228,30 +2230,16 @@ def _table_rows(account, res):
                 if pace is not None and w["pct"] > pace + 0.5 else "")
         # A spent window on an account that reports credits says which way it
         # went: still served from the balance, or actually stopped.
-        if credit_info is not None and w["pct"] >= 100:
+        if whole_account and credit_info is not None and w["pct"] >= 100:
             flag = ("SPENT (credits serving)" if credit_info["usable"]
                     else "SPENT")
-        note = weekly_note if key == "weekly" else None
-        if note is None and first_note is not None:
+        note = weekly_note if w is res.get("weekly") else None
+        if whole_account and note is None and first_note is not None:
             note, first_note = first_note, None
         rows.append((name, label, f"{w['pct']:.0f}%",
                      "—" if pace is None else f"{pace:.0f}%",
                      str(w["resets_at"]).replace(_TZ_NOTE, ""),
                      str(w["resets_in"]), flag, note or ""))
-        name = ""
-    for sc in res.get("_scoped") or []:
-        label = sc["label"] + (f" ({sc['peak_note']})"
-                               if sc.get("peak_note") else "")
-        if sc.get("stale_age"):
-            label += f" (cached {sc['stale_age']}s)"
-        pace = sc.get("pace_pct")
-        rec = sc.get("recover_in")
-        flag = ("OVER PACE" + (f" (on pace in {rec})" if rec else "")
-                if pace is not None and sc["pct"] > pace + 0.5 else "")
-        rows.append((name, label, f"{sc['pct']:.0f}%",
-                     "—" if pace is None else f"{pace:.0f}%",
-                     str(sc["resets_at"]).replace(_TZ_NOTE, ""),
-                     str(sc["resets_in"]), flag, ""))
         name = ""
     return rows
 

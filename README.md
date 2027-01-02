@@ -383,7 +383,10 @@ every window, and the annotation is worded identically to z.ai's), the same
 footer hint naming where one is spent (for Codex, the app-server RPC
 `account/rateLimitResetCredit/consume`), and the public
 `usage.codex.banked_resets` in JSON beside the private
-`_reset_credits_available` and `_reset_credits`. This tool never consumes a
+`_reset_credits_available` and `_reset_credits`. Its `windows` names the
+account's own windows: `five_hour`, `weekly`, or the label of one of another
+length, such as the free plan's `30d`, which stands in `_scoped` with
+`"whole_account": true`. This tool never consumes a
 credit — it only reports them, and it stays silent entirely when there is
 nothing to spend.
 
