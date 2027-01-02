@@ -56,6 +56,9 @@ reported under `errors` like any other failure. The command exits 2 on an
 unknown or conflicting flag (argparse's usage error), otherwise 1 whenever
 `errors` is non-empty, else 0.
 
+A cached reading is served without a request until its time to live ends or a
+window in it resets, whichever comes first.
+
 A reading under `usage` served from an old cache carries `_stale_age`, the
 cache's age in seconds, and `_stale_error` when this run could not refresh it:
 the failure of the request it sent, as `<ExceptionType>: <message>`, or, while

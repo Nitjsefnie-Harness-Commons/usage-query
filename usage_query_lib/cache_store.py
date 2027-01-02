@@ -7,6 +7,7 @@ import tempfile
 import time
 import urllib.error
 from contextlib import suppress
+from datetime import datetime, timezone
 
 _OPEN_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 
@@ -22,8 +23,33 @@ def _trusted(folder) -> bool:
     return _mine(info) and not info.st_mode & stat.S_IWOTH
 
 
+def _epoch(reset):
+    """Seconds since the epoch of a provider's ISO, second or millisecond reset time; NaN for anything else."""
+    try:
+        if isinstance(reset, str):
+            at = datetime.fromisoformat(reset.replace("Z", "+00:00"))
+            return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
+        return float(reset) / (1000 if reset > 1e11 else 1)
+    except (TypeError, ValueError, OverflowError):
+        return math.nan
+
+
+def _window_ended(data, since, now) -> bool:
+    nodes = [data]
+    while nodes:
+        node = nodes.pop()
+        if isinstance(node, dict):
+            if any(since < _epoch(node.get(key)) <= now for key in ("resets_at", "resetsAt", "resetTime", "nextResetTime")):
+                return True
+            nodes.extend(node.values())
+        elif isinstance(node, list):
+            nodes.extend(node)
+    return False
+
+
 def read(path, ttl, account):
-    """(record, fresh data, (stale data, age s)); a file not this user's own, or another account's, is ({}, None, None)."""
+    """(record, fresh data, (stale data, age s)); data is stale past `ttl` or once a window in it has reset. A file
+    not this user's own, or another account's, is ({}, None, None)."""
     try:
         if not _trusted(os.path.dirname(path) or "."):
             return {}, None, None
@@ -35,13 +61,16 @@ def read(path, ttl, account):
     if not isinstance(record, dict) or record.get("account", account) != account:
         return {}, None, None
     fetched, data = record.get("fetched_at"), record.get("data")
+    now = time.time()
     try:
-        age = time.time() - float(fetched) if isinstance(fetched, (int, float)) else math.nan
+        age = now - float(fetched) if isinstance(fetched, (int, float)) else math.nan
     except OverflowError:
         age = math.nan
     if not isinstance(data, dict) or not 0 <= age < math.inf:
         return record, None, None
-    return (record, data, None) if age < ttl else (record, None, (data, int(age)))
+    if age < ttl and not _window_ended(data, fetched, now):
+        return record, data, None
+    return record, None, (data, int(age))
 
 
 def cached_age(record, now):
