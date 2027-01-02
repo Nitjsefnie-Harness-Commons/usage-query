@@ -50,9 +50,11 @@ absent when its credential file is missing (`~/.claude/.credentials.json`,
 `~/.kimi-code/credentials/kimi-code.json` or `$CODEX_HOME/auth.json`) or, for
 z.ai, when no key is found in any of the places listed below. In a default
 sweep an absent provider goes under `unconfigured`, not `errors`, prints
-nothing in the table, and does not by itself make the command exit nonzero;
-asked for by name with `--claude`, `--kimi`, `--codex` or `--zai`, it is
-reported under `errors` like any other failure. The command exits 2 on an
+nothing in the table, and does not by itself make the command exit nonzero. With
+no provider configured at all, one line on stderr says so and names the places
+it looked in, unless `--quiet` or `--json` is given. An absent provider asked
+for by name with `--claude`, `--kimi`, `--codex` or `--zai` is reported
+under `errors` like any other failure. The command exits 2 on an
 unknown or conflicting flag (argparse's usage error), otherwise 1 whenever
 `errors` is non-empty, else 0.
 

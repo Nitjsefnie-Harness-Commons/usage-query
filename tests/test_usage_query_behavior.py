@@ -131,16 +131,15 @@ def test_an_uninstalled_provider_is_skipped_not_reported_as_an_error(tmp):
     assert "kimi" in payload["unconfigured"] and "zai" in payload["unconfigured"] and errs.getvalue() == ""
 
 
-def test_naming_an_uninstalled_provider_is_still_an_error(tmp):
-    """Asking for it by name makes its absence the answer to the question."""
-    mod = _load()
-    absent = mod.ProviderNotConfigured("Kimi is not configured on this machine")
-    with mock.patch.object(mod, "query_kimi", side_effect=absent):
+def test_an_absent_provider_is_an_error_when_named_and_one_line_says_when_none_is_configured(tmp):
+    mod, codex = _load(), os.path.join(tmp, ".codex", "auth.json")
+    nothing = f"No account is configured on this machine. Claude: {mod.CLAUDE_CRED} is absent; Kimi: {mod.KIMI_CRED} is absent; Codex: {codex} is absent; z.ai: no API key in "
+    for argv, code, shown in ((["--kimi"], 1, f"Kimi: ERROR — ProviderNotConfigured: Kimi is not configured on this machine: {mod.KIMI_CRED} is absent\n"), (["--kimi", "--quiet"], 1, ""), ([], 0, nothing), (["--quiet"], 0, ""), (["--json"], 0, "")):
         output, errs = io.StringIO(), io.StringIO()
-        with redirect_stdout(output), redirect_stderr(errs):
-            rc = mod.main(["--kimi", "--json"])
-    payload = json.loads(output.getvalue())
-    assert rc == 1 and "kimi" in payload["errors"] and payload["unconfigured"] == {}, payload
+        with _zai_sources(mod), mock.patch.object(mod, "CODEX_AUTH", codex), redirect_stdout(output), redirect_stderr(errs):
+            rc = mod.main(argv)
+        got = errs.getvalue()
+        assert rc == code and (got.startswith(shown) and got.count("\n") == 1 if shown else got == "") and bool(output.getvalue()) is ("--json" in argv), (argv, rc, got)
 
 
 def test_a_removed_provider_is_not_spoken_for_by_its_leftover_cache(tmp):
