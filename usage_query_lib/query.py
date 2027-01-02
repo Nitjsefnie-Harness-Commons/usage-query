@@ -974,12 +974,7 @@ def query_openrouter():
     if not os.path.isfile(script):
         return None
     done = helper_process.run([sys.executable, script, "credits", "--json"], TIMEOUT)
-    if done.returncode:
-        detail = (done.stderr or "").strip().splitlines()
-        tail = detail[-1].strip() if detail else ""
-        raise RuntimeError(
-            f"OpenRouter helper failed (exit {done.returncode}): {tail}" if tail
-            else f"OpenRouter helper failed (exit {done.returncode})")
+    helper_process.check("OpenRouter helper", done)
     credit_info = json.loads(done.stdout)
     if not isinstance(credit_info, dict) or not isinstance(credit_info.get("balance"), (int, float)):
         raise ValueError("OpenRouter helper returned no numeric balance")

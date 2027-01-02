@@ -64,3 +64,10 @@ def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
         if pending:
             _stop(pending[0])
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+def check(name: str, done: subprocess.CompletedProcess) -> None:
+    if done.returncode:
+        detail = (done.stderr or "").strip().splitlines()
+        tail = detail[-1].strip() if detail else ""
+        raise RuntimeError(f"{name} failed (exit {done.returncode})" + (f": {tail}" if tail else ""))

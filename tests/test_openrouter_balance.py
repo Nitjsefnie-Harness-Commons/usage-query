@@ -66,8 +66,7 @@ def test_present_failing_script_records_one_error(tmp):
     rc, raw, err = run(mod, "--json")
     got = json.loads(raw)
     assert rc == 1 and err == "" and "openrouter" not in got, raw
-    assert set(got["errors"]) == {"openrouter"} and "7" in got["errors"]["openrouter"]
-    assert "refused key" in got["errors"]["openrouter"] and "first line" not in got["errors"]["openrouter"]
+    assert got["errors"] == {"openrouter": "RuntimeError: OpenRouter helper failed (exit 7): refused key"}
     rc, text, err = run(mod)
     assert rc == 1 and text == "" and "OpenRouter: ERROR" in err
     assert run(mod, "--quiet") == (1, "", "")
