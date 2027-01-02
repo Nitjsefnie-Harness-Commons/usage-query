@@ -147,14 +147,14 @@ def _origin(url):
     return parts.scheme, parts.hostname, parts.port or {"http": 80, "https": 443}.get(parts.scheme)
 
 
-_CREDENTIAL_HEADERS = ("Authorization", "Chatgpt-account-id")  # every credential header a caller sends, named as Request capitalizes it: a new one goes here or it follows a redirect to another origin
+_CREDENTIAL_HEADERS = ("Authorization", "Chatgpt-account-id")  # capitalized as in Request; unlisted ones leak
 
 
 class _RedirectHandler(urllib.request.HTTPRedirectHandler):
     """Drops the credential headers when a redirect leaves the request's origin, and refuses one off http(s)."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if (origin := _origin(newurl))[0] not in ("http", "https"):  # urllib would follow ftp, outside the deadline
+        if (origin := _origin(newurl))[0] not in ("http", "https"):  # ftp would escape the deadline
             raise urllib.error.HTTPError(newurl, code, f"{msg} - Redirection to url '{newurl}' is not allowed", headers, fp)
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
         if redirected is not None and origin != _origin(req.full_url):
