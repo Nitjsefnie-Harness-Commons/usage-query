@@ -40,8 +40,8 @@
     2575
   ],
   "tests/test_banked_resets_display.py": [
-    2604,
-    10163
+    2408,
+    9540
   ],
   "tests/test_usage_query_behavior.py": [
     4260,
@@ -56,7 +56,7 @@
     237
   ],
   "usage_query_lib/query.py": [
-    35680,
-    88933
+    35667,
+    89019
   ]
 }
