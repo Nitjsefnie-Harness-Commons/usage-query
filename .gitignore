@@ -113,5 +113,6 @@
 !/usage_query_lib/helper_process.py
 !/usage_query_lib/http_request.py
 !/usage_query_lib/locks.py
+!/usage_query_lib/refresh_grant.py
 !/usage_query_lib/terminal_text.py
 !/usage_query_lib/zai_schedule.py

@@ -18,6 +18,15 @@ from test_claude_accounts import Response as _FakeResponse
 USAGE_QUERY = os.path.join(_util.SCRIPTS, "query.py")
 
 
+def _raised(call, *args):
+    """`<type>: <message>` of the error `call` raises; "" when it returns."""
+    try:
+        call(*args)
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return ""
+
+
 def _write_kimi_cred(path, cred):
     Path(path).write_text(json.dumps(cred), encoding="utf-8")
     os.chmod(path, 0o600)
@@ -53,6 +62,9 @@ def test_stale_kimi_token_refreshes_and_persists_the_rotated_pair(tmp):
     with mock.patch(_util.URLOPEN) as request:
         assert mod._kimi_access_token() == "access-token-new"
     assert not request.called and Path(cred).read_bytes() == before, "a valid stored token was refreshed or rewritten"
+    _write_kimi_cred(cred, {"access_token": "access-token-new", "refresh_token": "refresh-token-new", "expires_at": 0})
+    with mock.patch(_util.URLOPEN, side_effect=urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO(b'{"error": "invalid_grant"}'))) as request:
+        assert all("run `kimi login`" in _raised(mod._kimi_access_token).lower() for _ in range(2)) and request.call_count == 1, "the refused token was sent again"
 
 
 def test_kimi_client_id_is_read_from_the_installed_cli(tmp):
@@ -241,12 +253,7 @@ def test_codex_401_on_a_token_that_looked_live_refreshes_once(tmp):
     _write_codex_auth(auth, 86400)
     always_401 = mock.Mock(side_effect=urllib.error.HTTPError("u", 401, "Unauthorized", {}, None))
     with mock.patch(_util.URLOPEN, side_effect=fake_urlopen), mock.patch.object(mod, "_get_retry", always_401):
-        try:
-            mod._codex_rate_limits()
-        except RuntimeError as exc:
-            assert "HTTP 401" in str(exc)
-        else:
-            raise AssertionError("an endlessly-401 backend was accepted")
+        assert "HTTP 401" in (got := _raised(mod._codex_rate_limits)) and got.startswith("RuntimeError: "), got
     assert always_401.call_count == 2
 
 
@@ -255,40 +262,26 @@ def test_codex_failed_refresh_reports_and_leaves_the_credential_alone(tmp):
     auth = os.path.join(tmp, "auth.json")
     original = _write_codex_auth(auth, -60)
     mod.CODEX_AUTH, mod.CODEX_CACHE = auth, os.path.join(tmp, "codex.cache")
-    for code in (400, 429):  # a token-endpoint 429 writes no backoff: no cache file appears
+    for code, sends in ((429, 1), (401, 1), (401, 0)):  # a token-endpoint 429 writes no backoff: no cache file appears; a refused token is not sent again
         body = io.BytesIO(b'{"error": {"code": "refresh_token_expired"}}')
-        with mock.patch(_util.URLOPEN, side_effect=urllib.error.HTTPError(mod.CODEX_OAUTH_TOKEN_URL, code, "Refused", {}, body)), mock.patch.object(mod, "_get_retry") as fetch:
-            try:
-                mod.query_codex()
-            except RuntimeError as exc:
-                assert f"HTTP {code}" in str(exc) and "codex login" in str(exc)
-            else:
-                raise AssertionError("a dead refresh token produced a result")
+        with mock.patch(_util.URLOPEN, side_effect=urllib.error.HTTPError(mod.CODEX_OAUTH_TOKEN_URL, code, "Refused", {}, body)) as post, mock.patch.object(mod, "_get_retry") as fetch:
+            got = _raised(mod.query_codex)
+        assert got.startswith("RuntimeError: ") and all(part in got for part in (f"HTTP {code}", "codex login", "refresh_token_expired")) and post.call_count == sends, (got, post.call_args_list)
         fetch.assert_not_called()
     assert json.loads(Path(auth).read_text(encoding="utf-8")) == original, "a failed refresh rewrote auth.json"
-    assert sorted(os.listdir(tmp)) == ["auth.json", "auth.json.usage-query.oslock"]
+    assert sorted(os.listdir(tmp)) == [".cache", "auth.json", "auth.json.usage-query.oslock"]
 
 
 def test_codex_without_credentials_is_unconfigured_not_broken(tmp):
     mod = _util.load(USAGE_QUERY, "usage_query_codex_absent")
     mod.CODEX_AUTH = os.path.join(tmp, "nothing", "auth.json")
-    try:
-        mod._codex_rate_limits()
-    except mod.ProviderNotConfigured as exc:
-        assert "not configured on this machine" in str(exc)
-    else:
-        raise AssertionError("a machine without Codex reported a Codex failure")
+    assert "not configured on this machine" in (got := _raised(mod._codex_rate_limits)) and got.startswith("ProviderNotConfigured: "), got
 
     # An API-key login HAS credentials, but no subscription quota windows.
     auth = os.path.join(tmp, "auth.json")
     Path(auth).write_text(json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-placeholder", "tokens": None}), encoding="utf-8")
     mod.CODEX_AUTH, mod.CODEX_CACHE = auth, os.path.join(tmp, "codex.cache")
-    try:
-        mod.query_codex()
-    except RuntimeError as exc:
-        assert "API-key logins" in str(exc)
-    else:
-        raise AssertionError("an API-key login reported quota windows")
+    assert "API-key logins" in (got := _raised(mod.query_codex)) and got.startswith("RuntimeError: "), got
 
 
 def test_codex_serves_a_cached_reading_only_to_the_account_it_was_fetched_for(tmp):

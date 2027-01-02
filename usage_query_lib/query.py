@@ -126,6 +126,7 @@ UTC->local conversion.
 """
 import argparse
 import base64
+import functools
 import glob
 import hashlib
 import json
@@ -142,7 +143,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta, timezone
-from . import cache_store, claude_probe, claude_rotation, claude_state, credential_file, helper_process, http_request, locks, terminal_text, zai_schedule
+from . import cache_store, claude_probe, claude_rotation, claude_state, credential_file, helper_process, http_request, locks, refresh_grant, terminal_text, zai_schedule
 
 __version__ = "1.12.3"
 
@@ -771,9 +772,9 @@ def _claude_log_refresh(account_name, sent, destination, outcome):
 
 
 def _claude_refresh_grant(full, cred_path, account_name, source, errors):
-    """POST the stored refresh token and persist the rotated pair. Every
-    attempt is logged before and after; one that fails without an HTTP status
-    may still have reached the server and spent the token: unknown."""
+    """POST the stored refresh token, unless it was refused before, and persist
+    the rotated pair. Every POST is logged before and after; one that fails
+    without an HTTP status may have spent the token: unknown."""
     refresh = (full.get("claudeAiOauth") or {}).get("refreshToken")
     if not refresh:
         raise RuntimeError("Claude access token expired and no refreshToken present")
@@ -787,11 +788,9 @@ def _claude_refresh_grant(full, cred_path, account_name, source, errors):
         headers={"Content-Type": "application/json",
                  "Accept": "application/json",
                  "User-Agent": CLAUDE_UA})
-    _claude_log_refresh(account_name, refresh, source, "sent")
     try:
-        resp = http_request.load_json(req, TIMEOUT)
+        resp = refresh_grant.load_json(req, TIMEOUT, CACHE_DIR, source, _token_fingerprint(refresh), functools.partial(_claude_log_refresh, account_name, refresh, source))
     except urllib.error.HTTPError as e:
-        _claude_log_refresh(account_name, refresh, source, f"http {e.code}")
         detail = ""
         try:
             detail = http_request.read(e).decode("utf-8", "replace")[:200]
@@ -801,9 +800,6 @@ def _claude_refresh_grant(full, cred_path, account_name, source, errors):
             f"Claude token refresh failed (HTTP {e.code}). The harness normally "
             "refreshes this token on its own activity — send Claude a message and "
             f"retry, or re-login if it persists. {detail}") from e
-    except Exception:
-        _claude_log_refresh(account_name, refresh, source, "unknown")
-        raise
     return _persist_claude_cred(full, resp, cred_path, account_name, refresh, errors)
 
 
@@ -1072,7 +1068,7 @@ def _kimi_refresh(cred, errors):
         KIMI_OAUTH_TOKEN_URL, data=body,
         headers={"Content-Type": "application/x-www-form-urlencoded"})
     try:
-        resp = http_request.load_json(req, TIMEOUT)
+        resp = refresh_grant.load_json(req, TIMEOUT, CACHE_DIR, KIMI_CRED, _token_fingerprint(refresh))
     except urllib.error.HTTPError as e:
         if e.code == 400:
             raise RuntimeError(
@@ -1750,7 +1746,7 @@ def _codex_refresh_locked(full, errors):
                  "Accept": "application/json",
                  "User-Agent": CODEX_UA})
     try:
-        resp = http_request.load_json(req, TIMEOUT)
+        resp = refresh_grant.load_json(req, TIMEOUT, CACHE_DIR, CODEX_AUTH, _token_fingerprint(refresh))
     except urllib.error.HTTPError as e:
         detail = ""
         with suppress(Exception):

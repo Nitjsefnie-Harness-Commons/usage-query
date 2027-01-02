@@ -1,11 +1,11 @@
 {
   "trees": {
-    "tests/": 5119
+    "tests/": 5115
   },
   "schema_version": 1,
   "baseline": {
     "tests/test_refresh_coordination.py": 716,
     "tests/test_usage_query_behavior.py": 502,
-    "usage_query_lib/query.py": 2400
+    "usage_query_lib/query.py": 2396
   }
 }
