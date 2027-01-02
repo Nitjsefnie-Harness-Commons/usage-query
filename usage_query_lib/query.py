@@ -340,7 +340,7 @@ def _reset_info(iso):
     dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    # One reset arrives as 20:59:59.87 or 21:00:00: the nearest second is one minute.
+    # 20:59:59.87 and 21:00:00 are one reset
     dt = (dt + timedelta(milliseconds=500)).replace(microsecond=0)
     dur = _fmt_dur((dt - datetime.now(timezone.utc)).total_seconds())
     local = dt.astimezone().isoformat(sep=" ", timespec="minutes")
@@ -2193,8 +2193,7 @@ _DISPLAY = {"zai": "z.ai"}
 
 def _table_rows(account, res):
     """Table rows for one account: the 5h + 7d windows, plus one row per
-    model/surface-SCOPED cap the payload carries (Claude's _scoped list). Each
-    row: pct, pace ceiling (or — when the window length is unknown), the OVER
+    `_scoped` entry. Each row: pct, pace ceiling (or — when the window length is unknown), the OVER
     PACE flag, reset timestamp (tz note moved to a shared footnote) and
     time-to-reset, plus the cached-age marker on the account name (with
     `; refresh failed: <error>` after the age when a live fetch raised) and
@@ -2375,6 +2374,9 @@ def main(argv=None):
                 print(terminal_text.escape(f"Claude accounts: ERROR — {errors['claude_accounts']}"), file=sys.stderr)
         if rows:
             print(_render_table(rows, provider_notes))
+        elif not (results or errors or args.quiet):
+            looked = "; ".join(why.partition(": ")[2].replace(" is not configured on this machine", "") for why in unconfigured.values())
+            print(terminal_text.escape(f"No account is configured on this machine. {looked}"), file=sys.stderr)
         if openrouter is not None:
             balance = openrouter["balance"]
             print("OpenRouter balance " + ("unavailable" if balance is None else f"${balance:.2f}"))
