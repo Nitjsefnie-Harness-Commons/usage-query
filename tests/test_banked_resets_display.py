@@ -50,11 +50,9 @@ def _main_text(mod, codex=None, zai=None, argv=()):
     return out.getvalue()
 
 
-def _codex_result(mod, count=None, credit_rows=None, five_hour=True):
+def _codex_result(mod, count=None, credit_rows=None):
     """A Codex result that went through the real normalizer, so the public banked_resets key is present exactly as a live query would carry it."""
-    shape = {"rateLimits": {"secondary": {"usedPercent": 73.0, "resetsAt": 1799058900, "windowDurationMins": 10080}}}
-    if five_hour:
-        shape["rateLimits"]["primary"] = {"usedPercent": 10.0, "resetsAt": 1798809600, "windowDurationMins": 300}
+    shape = {"rateLimits": {"primary": {"usedPercent": 10.0, "resetsAt": 1798809600, "windowDurationMins": 300}, "secondary": {"usedPercent": 73.0, "resetsAt": 1799058900, "windowDurationMins": 10080}}}
     if count is not None:
         summary = {"availableCount": count}
         if credit_rows is not None:
@@ -84,18 +82,6 @@ def test_identical_annotation_for_a_zai_block_and_a_codex_block(tmp):
     assert zai[1][7] == codex[0][7] == ("2 banked resets available (earliest expires 2026-10-29 19:56, in 29d1h)")
     assert zai[0][7] == ""  # the 5h row carries no annotation
     assert codex[1][7] == ""  # and no other row carries it either
-
-
-def test_codex_annotation_rides_the_first_row_and_the_old_footer_is_gone(tmp):
-    """A Full reset restores every window, so the annotation rides the first whole-account row -- the one carrying the account name -- and the old 'Codex banked resets:' line is gone."""
-    mod = _load()
-    with _frozen_clock(mod, FROZEN):
-        codex = _codex_result(mod, count=1, credit_rows=_FULL_RESET)
-        text = _main_text(mod, codex=codex)
-    first = next(line for line in text.splitlines() if line.startswith("Codex"))
-    assert first.rstrip().startswith("Codex"), text
-    assert f"1 banked reset available (earliest expires {_at(datetime(2026, 10, 29, 19, 56, tzinfo=timezone.utc))}, in 29d7h)" in first, text
-    assert "Codex banked resets:" not in text and "account/rateLimitResetCredit/consume" in text
 
 
 def test_the_spend_hint_prints_once_per_provider(tmp):
@@ -176,17 +162,18 @@ def test_zai_annotation_keeps_the_cached_age(tmp):
     assert rows[1][7] == ("2 banked resets available (earliest expires 2026-10-28 17:13, in 27d22h; cached 600s)")
 
 
-def test_codex_annotates_the_weekly_row_when_no_five_hour_exists(tmp):
-    """A Codex account can carry only a weekly window (the live pro plan has looked exactly like this); 'first whole-account row' follows the rows, and the JSON windows list what is present."""
+def test_codex_annotates_the_first_whole_account_row_whatever_its_length(tmp):
+    """The live pro plan has carried only a weekly window and the free plan only a 30-day one: the note and SPENT ride that row, never a single model's, and the JSON windows name it."""
     mod = _load()
-    with _frozen_clock(mod, FROZEN):
-        codex = _codex_result(mod, count=1, five_hour=False, credit_rows=_FULL_RESET)
-        rows = mod._table_rows("Codex", codex)
-    assert len(rows) == 1
-    assert rows[0][1] == "7d"
-    assert rows[0][0] == "Codex"
-    assert rows[0][7] == (f"1 banked reset available (earliest expires {_at(datetime(2026, 10, 29, 19, 56, tzinfo=timezone.utc))}, in 29d7h)")
-    assert codex["banked_resets"]["windows"] == ["weekly"]
+    model = {"limitName": "Spark", "primary": {"usedPercent": 100.0, "resetsAt": 1791460800, "windowDurationMins": 43200}}
+    for minutes, label, key in ((10080, "7d", "weekly"), (43200, "30d", "30d")):
+        with _frozen_clock(mod, FROZEN):
+            codex = mod._normalize_codex({"rateLimits": {"secondary": {"usedPercent": 100.0, "resetsAt": 1791460800, "windowDurationMins": minutes}}, "rateLimitsByLimitId": {"a_model": model}, "credits": {"hasCredits": False}, "rateLimitResetCredits": {"availableCount": 1, "credits": _FULL_RESET}})
+            rows = mod._table_rows("Codex", codex)
+        assert [row[:2] for row in rows] == [("Codex", label), ("", "30d:Spark")], rows
+        assert rows[0][6:] == ("SPENT", f"1 banked reset available (earliest expires {_at(datetime(2026, 10, 29, 19, 56, tzinfo=timezone.utc))}, in 29d7h)"), rows
+        assert rows[1][6].startswith("OVER PACE") and rows[1][7] == "", rows
+        assert codex["banked_resets"]["windows"] == [key]
 
 
 def test_claude_and_kimi_report_no_banked_resets(tmp):
