@@ -340,6 +340,8 @@ def _reset_info(iso):
     dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
+    # One reset arrives as 20:59:59.87 or 21:00:00: the nearest second is one minute.
+    dt = (dt + timedelta(milliseconds=500)).replace(microsecond=0)
     dur = _fmt_dur((dt - datetime.now(timezone.utc)).total_seconds())
     local = dt.astimezone().isoformat(sep=" ", timespec="minutes")
     label = local + _TZ_NOTE
