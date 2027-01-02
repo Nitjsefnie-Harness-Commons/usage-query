@@ -12,6 +12,10 @@ commit-message prefix Dependabot uses.
 
 ## Proposing a change
 
+Claim the issue first: comment exactly `/claim` on an open issue that nobody
+holds, and a bot assigns it to you. The gate below refuses a pull request whose
+issue is not assigned to its author.
+
 A change is proposed as a pull request, with its description filled in from
 `.github/PULL_REQUEST_TEMPLATE.md`.
 
