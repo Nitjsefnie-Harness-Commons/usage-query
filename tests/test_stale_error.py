@@ -264,6 +264,19 @@ def test_a_429_holds_every_later_run_off_the_endpoint_until_the_backoff_ends(tmp
     _each(tmp, check, PROVIDERS[1:])
 
 
+def test_a_cached_reading_ends_when_a_window_in_it_resets(tmp):
+    def check(rig):
+        rig.succeed()
+        reset = NOW + 3600 * (4 if rig.provider == "codex" else 3)
+        for fetched, now, ended in ((-2, -1, False), (-1, 0, True), (0, 1, False)):  # a reset no later than the fetch is the server's lag
+            rig.fetch.reset_mock()
+            rig.seed(record={"fetched_at": reset + fetched, "data": rig.payload})
+            with mock.patch.object(rig.mod.time, "time", return_value=reset + now):
+                rig.entry()
+            assert rig.fetch.called is ended, (fetched, now)
+    _each(tmp, check)
+
+
 def test_cached_windows_keep_their_own_pace_and_recovery(tmp):
     def check(rig):
         rig.seed(0)
