@@ -72,6 +72,11 @@
 !/.github/workflows/tests.yml
 !/.github/workflows/types.yml
 
+# ─── docs ───
+!/docs/
+/docs/*
+!/docs/how-it-works.md
+
 # ─── tests ───
 !/tests/
 !/tests/_util.py
