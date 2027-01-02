@@ -219,7 +219,8 @@ newer stored pair and no stash left it unsaved, `http <status>`, or `unknown`
 when the request failed without an HTTP status and may have reached the server.
 A run that dies before the outcome leaves only its `sent` line. Adopting a
 record writes one line, `adopted rt_new=<fp>`, whose `rt=` is the stored refresh
-token it replaced. No token is logged.
+token it replaced. A refused token that is not sent again (below) writes none.
+No token is logged.
 Without an accounts directory, live credential refresh keeps its existing
 behavior.
 
@@ -418,6 +419,14 @@ as it is: the run uses the rotated access token once, and `errors` reports under
 `kimi` or `codex` that the rotated pair was not saved, a line the table output
 prints beside the provider's rows. This narrows the window between the re-read
 and the replace; it does not close it.
+
+A Claude, Kimi or Codex refresh token that its server refuses (HTTP 400 or 401
+with `invalid_grant` or OpenAI's `refresh_token_expired`, `_reused` or
+`_invalidated`) is sent once: until a login changes the credential file's token,
+later runs report the same error without a request. The refusal is kept beside
+the usage caches, in `~/.cache/usage-query/.refused_refresh_<id>.json`, one file
+per credential file, with a fingerprint of the token and the start of the
+server's answer; removing it sends the token once more.
 
 Codex is read from `$CODEX_HOME/auth.json` and the ChatGPT backend directly, and
 deliberately **without starting `codex app-server`**: booting the CLI to answer

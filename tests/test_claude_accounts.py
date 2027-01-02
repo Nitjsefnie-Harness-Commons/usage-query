@@ -235,19 +235,22 @@ def test_stale_inactive_account_refreshes_only_its_stash(tmp):
         assert not list(accounts.glob("*.tmp"))
 
 
-def test_refresh_failure_omits_only_failed_account(tmp):
-    with setup(tmp, {"live-token": 10, "gamma-token": 60}, {"beta-token-refresh": urllib.error.HTTPError("https://api.anthropic.com/v1/oauth/token", 400, "Bad Request", {}, io.BytesIO(b'{"error":"invalid_grant"}'))}) as (mod, accounts, http):
+def test_a_refused_refresh_omits_only_its_account_and_is_not_sent_again_until_the_login_changes(tmp):
+    with setup(tmp, {"live-token": 10, "gamma-token": 60, "new-token": 70}) as (mod, accounts, http):
         install(accounts, beta_stale=True)
         old = (accounts / "beta.json").read_bytes()
         credentials(accounts / "gamma.json", "gamma-token")
-        rc, _, _, got = run_json(mod)
-        assert rc == 1
-        assert set(got["claude_accounts"]) == {"alpha", "gamma"}
-        assert got["claude_accounts"]["gamma"]["five_hour"]["pct"] == 60
-        assert set(got["errors"]) == {"claude:beta"}
-        assert "HTTP 400" in got["errors"]["claude:beta"]
+        for code, error in ((400, "invalid_request"), (500, "invalid_grant"), (400, "invalid_grant"), (0, ""), (0, "")):  # only the third refuses the token, for good
+            http.refreshes["beta-token-refresh"] = urllib.error.HTTPError("https://api.anthropic.com/v1/oauth/token", code, "Refused", {}, io.BytesIO(json.dumps({"error": error}).encode()))
+            rc, _, _, got = run_json(mod)
+            assert rc == 1 and set(got["claude_accounts"]) == {"alpha", "gamma"} and got["claude_accounts"]["gamma"]["five_hour"]["pct"] == 60 and set(got["errors"]) == {"claude:beta"}, got
+            assert f"HTTP {code or 400}" in got["errors"]["claude:beta"] and (error or "invalid_grant") in got["errors"]["claude:beta"], got
         assert (accounts / "beta.json").read_bytes() == old
-        assert http.calls == [("usage", "Bearer live-token"), ("refresh", "beta-token-refresh"), ("usage", "Bearer gamma-token")]
+        assert http.calls == [("usage", "Bearer live-token"), ("refresh", "beta-token-refresh"), ("usage", "Bearer gamma-token"), *[("refresh", "beta-token-refresh")] * 2]
+        assert [line.rpartition("outcome=")[2] for line in (accounts / "accounts.log").read_text(encoding="utf-8").splitlines()] == ["sent", "http 400", "sent", "http 500", "sent", "http 400"]
+        credentials(accounts / "beta.json", "new", stale=True)
+        http.refreshes["new-refresh"] = {"access_token": "new-token", "refresh_token": "next", "expires_in": 3600}
+        assert run_json(mod)[3]["claude_accounts"]["beta"]["five_hour"]["pct"] == 70, "a new login was not refreshed"
 
 
 def test_unreadable_stash_is_named_in_json_and_text_and_other_accounts_report(tmp):
