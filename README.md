@@ -426,7 +426,8 @@ with `invalid_grant` or OpenAI's `refresh_token_expired`, `_reused` or
 later runs report the same error without a request. The refusal is kept beside
 the usage caches, in `~/.cache/usage-query/.refused_refresh_<id>.json`, one file
 per credential file, with a fingerprint of the token and the start of the
-server's answer; removing it sends the token once more.
+server's answer; removing it sends the token once more, as does an account
+switch that moves the token to another file.
 
 Codex is read from `$CODEX_HOME/auth.json` and the ChatGPT backend directly, and
 deliberately **without starting `codex app-server`**: booting the CLI to answer

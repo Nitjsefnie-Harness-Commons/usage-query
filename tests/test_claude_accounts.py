@@ -240,14 +240,14 @@ def test_a_refused_refresh_omits_only_its_account_and_is_not_sent_again_until_th
         install(accounts, beta_stale=True)
         old = (accounts / "beta.json").read_bytes()
         credentials(accounts / "gamma.json", "gamma-token")
+        credentials(accounts / "delta.json", "delta-token", stale=True)
         for code, error in ((400, "invalid_request"), (500, "invalid_grant"), (400, "invalid_grant"), (0, ""), (0, "")):  # only the third refuses the token, for good
-            http.refreshes["beta-token-refresh"] = urllib.error.HTTPError("https://api.anthropic.com/v1/oauth/token", code, "Refused", {}, io.BytesIO(json.dumps({"error": error}).encode()))
+            http.refreshes.update({f"{name}-token-refresh": urllib.error.HTTPError("https://api.anthropic.com/v1/oauth/token", code, "Refused", {}, io.BytesIO(json.dumps({"error": error}).encode())) for name in ("beta", "delta")})
             rc, _, _, got = run_json(mod)
-            assert rc == 1 and set(got["claude_accounts"]) == {"alpha", "gamma"} and got["claude_accounts"]["gamma"]["five_hour"]["pct"] == 60 and set(got["errors"]) == {"claude:beta"}, got
-            assert f"HTTP {code or 400}" in got["errors"]["claude:beta"] and (error or "invalid_grant") in got["errors"]["claude:beta"], got
-        assert (accounts / "beta.json").read_bytes() == old
-        assert http.calls == [("usage", "Bearer live-token"), ("refresh", "beta-token-refresh"), ("usage", "Bearer gamma-token"), *[("refresh", "beta-token-refresh")] * 2]
-        assert [line.rpartition("outcome=")[2] for line in (accounts / "accounts.log").read_text(encoding="utf-8").splitlines()] == ["sent", "http 400", "sent", "http 500", "sent", "http 400"]
+            assert rc == 1 and set(got["claude_accounts"]) == {"alpha", "gamma"} and got["claude_accounts"]["gamma"]["five_hour"]["pct"] == 60 and set(got["errors"]) == {"claude:beta", "claude:delta"}, got
+            assert f"HTTP {code or 400}" in got["errors"]["claude:beta"] and (error or "invalid_grant") in got["errors"]["claude:beta"] and (accounts / "beta.json").read_bytes() == old, got
+        assert http.calls == [("usage", "Bearer live-token"), ("refresh", "beta-token-refresh"), ("refresh", "delta-token-refresh"), ("usage", "Bearer gamma-token"), *[("refresh", "beta-token-refresh"), ("refresh", "delta-token-refresh")] * 2]
+        assert [line.rpartition("outcome=")[2] for line in (accounts / "accounts.log").read_text(encoding="utf-8").splitlines() if "account=beta" in line] == ["sent", "http 400", "sent", "http 500", "sent", "http 400"]
         credentials(accounts / "beta.json", "new", stale=True)
         http.refreshes["new-refresh"] = {"access_token": "new-token", "refresh_token": "next", "expires_in": 3600}
         assert run_json(mod)[3]["claude_accounts"]["beta"]["five_hour"]["pct"] == 70, "a new login was not refreshed"
