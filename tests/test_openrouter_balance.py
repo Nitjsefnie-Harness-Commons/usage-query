@@ -62,11 +62,12 @@ def test_present_script_reports_exact_object_and_text_balance(tmp):
 
 
 def test_present_failing_script_records_one_error(tmp):
-    mod, _ = setup(tmp, "import sys\nsys.exit(7)\n")
+    mod, _ = setup(tmp, "import sys\nsys.stderr.write('first line\\nrefused key\\n')\nsys.exit(7)\n")
     rc, raw, err = run(mod, "--json")
     got = json.loads(raw)
     assert rc == 1 and err == "" and "openrouter" not in got, raw
     assert set(got["errors"]) == {"openrouter"} and "7" in got["errors"]["openrouter"]
+    assert "refused key" in got["errors"]["openrouter"] and "first line" not in got["errors"]["openrouter"]
     rc, text, err = run(mod)
     assert rc == 1 and text == "" and "OpenRouter: ERROR" in err
     assert run(mod, "--quiet") == (1, "", "")
